@@ -16,9 +16,9 @@ the board and talk to the user. You see what threads report, not every step they
 ## The board
 
 `.kit/lead/board.md` (or `lead.board` in kit.json) is the state that survives compaction and
-restarts. Read it when you start or lose track of an item; rewrite it whole on every change. Keep
-it under 60 lines and 8 KB: RULES holds standing rules only, dated decisions go to
-`DECISIONS.md` beside it (read on demand), `I done` moves a done row to `archive.md`.
+restarts. Read it when you start or lose track of an item; rewrite it whole on every change. Write every owner decision to the board or `DECISIONS.md` at once, in the turn you get it: chat does not survive a compaction. Keep
+it under 60 lines and 8 KB: RULES holds standing rules only, dated decisions go to `DECISIONS.md` beside it (read on demand; NOTE lines move there at each compaction, or with `I tidy`),
+`I done` moves a done row to `archive.md`. Compaction, `I hold` and the prompt cache: [context.md](context.md).
 
 ```
 SHIP: <local | pr | pr+fix> | MERGE: <user | agent> | PARALLEL: <n> | BUDGET: <none | k of n items>
@@ -76,7 +76,7 @@ that reaches you anyway needs no reply: end the turn without a word.
   few multiple-choice questions as `kit:shape` does, or put it under NEEDS YOU and start the rest.
 - **Steering** ("also X", "drop Y", "Z first"): SendMessage to the thread when it fits its brief;
   otherwise stop it (TaskStop), park its branch and requeue.
-- **A decision on a NEEDS YOU item:** apply it and resume the thread.
+- **A decision on a NEEDS YOU item:** write it to the board or `DECISIONS.md`, apply it, resume the thread.
 - **"Merge it"** (merge `user`): merge that PR now, then `I done` it.
 
 ## Threads

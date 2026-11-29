@@ -38,7 +38,7 @@ BOARD_LINES, BOARD_BYTES = 60, 8000  # the board's contract (kit:lead)
 KNOWN_KEYS = {
     "": ("check", "verify", "checkTimeout", "verifyTimeout", "maxStopRetries", "onEdit", "protect", "guard",
          "watchdog", "llm", "learn", "author", "lead"),
-    "lead": ("board", "notes", "read", "backlog", "ship", "merge", "parallel", "budget", "loops"),
+    "lead": ("board", "notes", "read", "backlog", "ship", "merge", "parallel", "budget", "loops", "compactWindow"),
     "guard": ("protectedBranches", "agentsAsk", "agentsDeny", "allowCommands", "denyCommands", "askCommands",
               "attribution", "waits", "sleepMaxSec", "retries"),
     "watchdog": ("silentMin", "bashDeadlineMin", "permissionMin"),
@@ -198,7 +198,8 @@ def board_warning(text):
         return ""
     return (f"kit: the board is {len(lines)} lines, {size // 1000} KB, over its {BOARD_LINES}-line, "
             f"{BOARD_BYTES // 1000} KB contract: archive done rows (items.py done <id>), keep RULES to "
-            "standing rules and move dated decisions to DECISIONS.md beside the board.")
+            "standing rules and move dated decisions to DECISIONS.md beside the board (items.py tidy moves the "
+            "NOTE lines now; every compaction does it too).")
 
 
 def print_board(root, config):
@@ -378,6 +379,14 @@ def main():
         still = away_line()
         if still:
             print(still)
+        if data.get("source") != "compact":  # the coordinator's compaction window and cache TTL, once
+            try:
+                import compaction
+                line = compaction.ensure_settings(root, config)
+                if line:
+                    print(line)
+            except Exception as exc:
+                print(f"kit: the coordinator's compaction settings skipped: {exc}")
     if data.get("source") != "compact":  # not mid-session: the coordinator may be using the board
         try:  # an older project's state leaves .claude/, where every write by a thread asked the owner
             import migrate_state

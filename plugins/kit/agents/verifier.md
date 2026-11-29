@@ -4,6 +4,7 @@ description: Reviews finished work in a fresh context before the user is asked t
 model: inherit
 effort: medium
 autoCompactWindow: 200000
+experimental: {cacheTtl: 1h}
 color: green
 disallowedTools: Edit, MultiEdit, Write, NotebookEdit
 ---
