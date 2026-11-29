@@ -37,6 +37,8 @@ session has it); `--again` makes `<id>-2` on purpose, and an archived name gets 
     python3 items.py records [set "<place>: <what to update>" ...]
     python3 items.py away on|off|status
     python3 items.py sandbox on|off|status
+    python3 items.py hold "<reason>"|off|status   postpone automatic compactions (compaction.py)
+    python3 items.py tidy                       move the board's NOTE lines to DECISIONS.md
     python3 items.py forget
 
 `status` is one snapshot of the open items read from their folders: id, kind, status, last event
@@ -995,6 +997,20 @@ def main(argv=None):
               + " The kit's hooks stay quiet here while it has neither .claude/kit.json nor the kit's items "
                 "or board; either one makes it a kit project again. To keep the hooks off with kit.json "
                 'present, set "guard": "off" in it.')
+        return 0
+    if cmd in ("hold", "tidy"):  # compaction.py: postpone automatic compactions, move NOTE lines
+        import compaction
+        config = kitlib.load_config(root)[0] or {}
+        if cmd == "tidy":
+            n = compaction.tidy_board(root, config)
+            print(f"items: moved {n} NOTE line(s) from the board to DECISIONS.md." if n else "items: no NOTE lines on the board.")
+            return 0
+        arg = " ".join(rest).strip()
+        if arg in ("", "status"):
+            state = compaction.hold_state(root, config)
+            print(f"items: hold on ({state[0]}), {state[1]:.0f} min old." if state else "items: no hold.")
+            return 0
+        print(compaction.set_hold(root, config, None if arg == "off" else arg))
         return 0
     if cmd in ("away", "sandbox"):
         action = rest[0] if rest else "status"

@@ -64,6 +64,7 @@ one whose file and state are both already gone loses its guard. The owner's pers
     "merge": "user",
     "parallel": 3,
     "budget": "none",
+    "compactWindow": 300000,
     "loops": [{"name": "tend-prs", "every": "10m", "run": "tend the threads' open PRs: failed CI, review comments, merge conflicts"}]
   }
 }
@@ -160,7 +161,9 @@ one whose file and state are both already gone loses its guard. The owner's pers
   PRs on their own, and the coordinator merges one only when you ask for it. Setting `pr` or `pr+fix` here is a
   standing go-ahead to push; without it the coordinator asks once per session. `parallel`:
   threads working at once (default 3). `budget`: `{"items": N}` or `"none"`. `loops`: standing
-  loops the coordinator schedules (session-only, they expire after 7 days).
+  loops the coordinator schedules (session-only, they expire after 7 days). `compactWindow`:
+  the coordinator's auto-compaction window in tokens (default 300000, at least 100000; `false`
+  leaves Claude Code's own alone). See "The coordinator's compaction and cache" below.
 
 Threads may commit, amend, rebase and force-push (with `--force-with-lease`) on the branches
 they created for their own items, never on the default branch or someone else's. Auto mode
@@ -474,6 +477,35 @@ Classes: A mechanical and reversible (the coordinator's `next` takes it), B need
 (it asks), C a human decision (never started by an agent). `take <id>` turns a card into a
 queued item and retires the card; `retire [--days 30]` archives cards older than that or whose
 origin file is gone.
+
+## The coordinator's compaction and cache
+
+`compaction.py` does two jobs; the lead's side is in `skills/lead/context.md`.
+
+- **Session start.** On an interactive start of the coordinator (not after a compaction, not in a
+  subagent, not in `"mode": "light"`), the kit writes `autoCompactWindow` (`lead.compactWindow`,
+  default 300000) and `promptCacheTtl: "1h"` to the main checkout's `.claude/settings.local.json`.
+  That file is kept out of git through `.git/info/exclude`. Each key is written only while no
+  settings file (user, project, local) sets it, as a top-level key or, for the window, under
+  `modelSettings`, and while no environment variable overrides it
+  (`CLAUDE_CODE_AUTO_COMPACT_WINDOW`; `CLAUDE_CODE_PROMPT_CACHE_TTL`, `FORCE_PROMPT_CACHING_5M`).
+  It applies from the next session. A plugin cannot ship settings, so the kit writes them this
+  way. The threads keep `autoCompactWindow: 200000` and `experimental: {cacheTtl: 1h}` from
+  their agent frontmatter.
+- **PreCompact.** In a kit project's main session, every compaction first moves the board's
+  `NOTE` lines (`NOTE (27 Nov): ...`, `NOTE 2026-11-27: ...`, never an item row) into
+  `DECISIONS.md` as `- <date>: <text>`. On `auto` it blocks with exit 2 while
+  `.kit/lead/hold` is set (`items.py hold "<reason>"`, younger than 30 minutes) or a board row
+  is `landing`, at most 3 times per hold and session. Otherwise it prints the summary's
+  instructions (owner decisions not yet written down, word for word; NEEDS YOU; the open items
+  and their agents; the next step). `manual` (`/compact`) is never blocked. Claude Code fails a
+  request whose blocked compaction was a recovery from a context-limit error. The cap and the
+  window's distance from the model's limit keep that from happening.
+
+```
+python3 items.py hold "<reason>" | off | status
+python3 items.py tidy              # move the NOTE lines now
+```
 
 ## Effort and fresh eyes
 
@@ -978,6 +1010,7 @@ python3 plugins/kit/hooks/tests/test_settings_guard.py
 python3 plugins/kit/hooks/tests/test_items.py
 python3 plugins/kit/hooks/tests/test_proposals.py
 python3 plugins/kit/hooks/tests/test_session_start.py
+python3 plugins/kit/hooks/tests/test_compaction.py
 python3 plugins/kit/hooks/tests/test_subagent_start.py
 python3 plugins/kit/hooks/tests/test_lessons.py
 python3 plugins/kit/hooks/tests/test_subagent_stop.py
