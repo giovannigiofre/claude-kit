@@ -23,7 +23,8 @@ number), and a PASS confirms only the last FAIL on that same branch; with neithe
 confirms nothing. The LOG line of a filed report names the agent (`..., agent <id>`) and, for a
 verifier, the `REVIEWED: <sha>` its report states. Items are looked up in the main checkout: a
 thread stopping in its worktree (the hook's cwd) has no `lead/` folder of its own. Apart from
-the missing report, silent and never blocks a stop. A project that has not opted in does
+the missing report, silent and never blocks a stop. Either agent's FRICTION lines (friction with
+the kit itself) are filed as kit papercuts (papercuts.py), not as lessons. A project that has not opted in does
 nothing, the nudge included: kit.json, or the kit's state when kit.json went missing (kitlib.load_config). Standard library only. `subagent_stop.py --missing <transcript>`
 exits 1 when that transcript's last run delivered no report (the hooks module asks).
 """
@@ -417,6 +418,24 @@ def file_report(root, brief, report, agent_type, agent_id=""):
         pass
 
 
+def report_key(data, report):
+    """One id per delivered report: a verifier resumed with SendMessage reports again."""
+    agent = data.get("agent_id") or data.get("session_id") or ""
+    return f"{agent}:{hashlib.sha1((report or '').encode()).hexdigest()[:12]}"
+
+
+def file_friction(root, report, agent_type, report_id):
+    """The report's FRICTION lines go to the kit's papercuts (papercuts.py), once per report. Most
+    reports have none: those cost one substring test, no import."""
+    if "friction" not in (report or "").lower():
+        return
+    try:
+        import papercuts
+    except Exception:
+        return
+    papercuts.capture(root, report, agent_type, once_per=report_id)  # never raises
+
+
 def main():
     if sys.argv[1:2] == ["--missing"]:
         return 1 if len(sys.argv) > 2 and missing_report(sys.argv[2]) else 0
@@ -451,19 +470,20 @@ def main():
             if handed and (report_in(handed, agent_type) or not report_in(report, agent_type)):
                 report = handed
         file_report(root, brief, report, agent_type, agent_id)
+        file_friction(root, report, agent_type, report_key(data, report))
         return 0
     if data.get("agent_transcript_path"):
         brief, handed = from_transcript(data["agent_transcript_path"])
         report = report if HAS_VERDICT.search(report) else handed
     file_report(root, brief, report, agent_type, agent_id)
+    report_id = report_key(data, report)
+    file_friction(root, report, agent_type, report_id)
     verdict, problems = parse(report)
     if not verdict:
         return 0
     try:
         import lessons
         agent = data.get("agent_id") or data.get("session_id") or ""
-        # one event per report, not per agent: a verifier resumed with SendMessage reports again
-        report_id = f"{agent}:{hashlib.sha1(report.encode()).hexdigest()[:12]}"
         scope = scope_of(brief, report)
         lessons.capture(root, f"verdict-{verdict.lower()}", f"verdict-{agent}", "", ref=agent, once_per=report_id,
                         scope=scope)

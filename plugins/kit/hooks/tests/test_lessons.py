@@ -35,6 +35,7 @@ sys.path.insert(0, str(SCRIPTS))
 import distill  # noqa: E402
 import kitlib  # noqa: E402
 import lessons  # noqa: E402
+import papercuts  # noqa: E402
 import subagent_stop  # noqa: E402
 
 GIT = ["-c", "user.name=t", "-c", "user.email=t@example.invalid"]
@@ -603,9 +604,85 @@ def test_scores():
     assert {r["id"]: r for r in rows(repo)}[good]["status"] == "retired", "wrong twice: the distiller retires it"
 
 
+def test_papercuts():
+    assert papercuts.parse("STATUS: done\nOPEN: none\n") == [], "no FRICTION line, nothing"
+    assert papercuts.parse("FRICTION: none\n") == [] and papercuts.parse("FRICTION:\n- n/a\n") == []
+    assert papercuts.parse("**FRICTION:** guard.py - tried git stash pop; expected it to run; got a block; "
+                           "fix allow it\n") == [("guard.py", "tried git stash pop; expected it to run; got a block; "
+                                                               "fix allow it")]
+    many = papercuts.parse("OPEN: x\nFRICTION:\n- kit:go step 7 - tried the watcher;\n  got a 404 loop\n"
+                           "- no part here, tried a, got b\n\nTRAILING: not friction\n")
+    assert many == [("kit:go step 7", "tried the watcher; got a 404 loop"), ("kit", "no part here, tried a, got b")], many
+    assert papercuts.parse("FRICTION: kit-lead - a\n")[0][0] == "kit-lead", "a dash inside the part name stays"
+    # found in review: false matches, fences, empty variants, eaten leading characters
+    assert papercuts.parse("CHANGED:\n- friction.py: added a helper\nFrictionless run overall.\n") == []
+    assert papercuts.parse("```\nSTATUS: done\nFRICTION: guard.py - tried a; got b\n```\n") == [("guard.py", "tried a; got b")]
+    assert papercuts.parse("FRICTION: ```\n") == [] and papercuts.parse("FRICTION: None observed\n") == []
+    assert papercuts.parse("FRICTION: guard.py - a\nThat was all.\n") == [("guard.py", "a")], "prose after it is not an item"
+    assert papercuts.parse("FRICTION: /kit:go - tried the watcher\n")[0][0] == "/kit:go", "a leading slash stays"
+
+    repo = make_repo("papercuts", "git@example.com:acme/papercuts.git")
+    home = str(Path.home())
+
+    def report(agent, text, kind="kit:implementer"):
+        path = TMP / f"{agent}-pc.jsonl"
+        path.write_text(json.dumps({"type": "assistant", "message": {"content": [{"type": "tool_use",
+                        "name": "SubagentHandback", "input": {"message": text}}]}}) + "\n")
+        hook("subagent_stop.py", {"cwd": str(repo), "agent_type": kind, "agent_id": agent,
+                                  "agent_transcript_path": str(path), "last_assistant_message": "done"})
+
+    first = (f"STATUS: done\nCHANGED: a\nFRICTION: guard.py - tried rm of {home}/x/build; expected it to run; "
+             "got a block as irreversible; fix allow a build folder\n")
+    report("t1", first)
+    report("t1", first)  # the same report filed twice counts once
+    rows = papercuts.open_rows()
+    assert len(rows) == 1 and rows[0]["seen"] == 1 and rows[0]["part"] == "guard.py", rows
+    assert home not in papercuts.text_of(rows[0]) and "~/x/build" in rows[0]["body"], rows[0]
+    report("t2", first.replace("STATUS: done", "STATUS: partial"))
+    report("v1", "VERDICT: PASS\nEVIDENCE:\n- ok\nFRICTION: verify skill - tried its start step; got a stale port; "
+                 "fix read the port from the config\n", "kit:verifier")
+    report("t3", "STATUS: done\nFRICTION: hooks - tried push with token ghp_" + "a1B2" * 9 + "\n")
+    report("t5", "STATUS: done\nFRICTION: hooks - tried it; ask jane@example.com\n")
+    rows = {r["part"]: r for r in papercuts.open_rows()}
+    assert set(rows) == {"guard.py", "verify skill"}, "secret-shaped text refused; the verifier files too"
+    assert rows["guard.py"]["seen"] == 2 and rows["guard.py"]["agents"] == ["kit:implementer"]
+    assert lessons.read_rows(lessons.file_of(lessons.repo(repo)["slug"])) == [], "papercuts are not lessons"
+    assert "2 open, most reported P1 (guard.py, seen 2)" in papercuts.summary(), papercuts.summary()
+    def review_out(*flags):
+        import contextlib
+        import io
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            assert lessons.main(["review", *flags, "--no-model", str(repo)]) == 0
+        return out.getvalue().splitlines()
+    assert papercuts.summary() not in review_out("--dry-run"), "the dry run leaves it out"
+    assert review_out()[-1] == papercuts.summary(), "the review ends with it"
+    listing = papercuts.listing()
+    assert listing[0] == "guard.py:" and "P1" in listing[1], listing
+
+    pid = rows["guard.py"]["id"]
+    assert papercuts.main(["close", pid, "fixed in 2.0.8"]) == 0
+    assert {r["id"] for r in papercuts.open_rows()} == {rows["verify skill"]["id"]}
+    assert "closed" in "\n".join(papercuts.listing(show_all=True))
+    report("t4", first)  # the fix did not hold
+    again = {r["id"]: r for r in papercuts.open_rows()}[pid]
+    assert again["seen"] == 3 and again["status"] == "open" and again.get("reopened") and "closed" not in again, again
+    assert "reopened" in "\n".join(papercuts.listing()), "the listing says it came back"
+    assert papercuts.main(["reopen", "P99"]) == 1 and papercuts.main(["bogus"]) == 2, "a wrong id is an error"
+
+    # found in review: paths in the part scrubbed, other paths and emails kept out, defects kept apart
+    report("t6", f"STATUS: done\nFRICTION: {home}/.claude/kit/guard.py - tried /opt/acme-prod/x.d/y; got a block\n")
+    report("t7", "STATUS: done\nFRICTION: guard.py - tried `git stash pop`; expected it to run; got a block; fix allow it\n")
+    report("t8", "STATUS: done\nFRICTION: guard.py - tried `npm publish`; expected it to run; got a block; fix allow it\n")
+    texts = [papercuts.text_of(r) for r in papercuts.open_rows()]
+    assert not any(home in t or "/opt/acme" in t or "@example.com" in t for t in texts), texts
+    assert any(t.startswith("~/.claude/kit/guard.py - tried <path>") for t in texts), texts
+    assert sum("stash pop" in t or "npm publish" in t for t in texts) == 2, "two defects of one part stay two"
+
+
 def main():
     for test in (test_ledger, test_import, test_capture, test_delivery, test_fail_then_pass, test_distill,
-                 test_model_pass, test_judge, test_promotion, test_upkeep, test_portable, test_scores):
+                 test_model_pass, test_judge, test_promotion, test_upkeep, test_portable, test_scores, test_papercuts):
         test()
     print("lessons: all checks passed")
 

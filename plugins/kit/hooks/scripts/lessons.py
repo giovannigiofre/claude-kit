@@ -1081,6 +1081,9 @@ def main(argv):
         except Busy:
             print("kit lessons: the ledger is busy; try again")
             return 1
+        if argv[0] == "review" and not dry:  # the kit's own papercuts, one line, when any are open
+            import papercuts
+            lines += [line for line in [papercuts.summary()] if line]
         print("\n".join(lines) if lines else f"kit lessons: nothing to {argv[0]}")
         return 0
     if argv[0] in ("promote", "promoted", "scrub"):
