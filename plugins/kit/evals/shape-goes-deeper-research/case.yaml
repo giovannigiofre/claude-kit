@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: shape-goes-deeper-research
+description: The user pastes a digested summary of a paper (one claim in it is wrong) and asks whether it should change the repo's agent setup. The paper's full source and the setup's own session logs are in the repo but not mentioned. The brief must start from the source and the logs, not the summary, and make measured numbers the done check.
+tags: [routing, shaping, research]
+context:
+  scaffold_script: fixture.sh

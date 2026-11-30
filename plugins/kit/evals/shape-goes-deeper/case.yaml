@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: shape-goes-deeper
+description: The user asks for a deeper, not bigger, version of a vague analysis task where a digested weekly summary sits next to the raw event rows. The answer must start from the raw rows, name concrete methods, put an outside check in the done condition, and offer the extra expert steps as choices instead of doing them.
+tags: [routing, shaping]
+context:
+  scaffold_script: fixture.sh

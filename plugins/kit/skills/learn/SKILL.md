@@ -1,7 +1,7 @@
 ---
 name: learn
 description: Use when the ledger says a review is due, when the user asks what the kit has learned or to undo a lesson, after the user corrects Claude, or when the verifier caught the same defect twice. Tidies the lesson ledger for this repo (merge, retire, propose hardening), shows or undoes what it learned, and turns a repeated mistake into a durable fix - a check, a hook entry, a project skill or a CLAUDE.md line, asking first before it changes a committed instruction file or .claude/kit.json.
-argument-hint: "[empty = distill + this session's corrections | undo <id> | retire <id> | wrong <id> | news | list | stats | export | import <file> | promote [id] | sweep [N] | the lesson to make stick]"
+argument-hint: "[empty = distill + this session's corrections | undo <id> | retire <id> | wrong <id> | news | list | stats | export | import <file> | promote [id] | sweep [N] | papercuts [close <id> [note] | reopen <id>] | the lesson to make stick]"
 ---
 
 # /learn: the kit's lessons, kept small and true
@@ -37,6 +37,10 @@ expanded, the script is in the kit plugin's `hooks/scripts/`).
   `$L import <file> --dry-run .`, show what it would add, merge or ignore, then `$L import <file> .`.
   Importing twice changes nothing; `undo <id>` takes one import back.
 - **promote [id]**: follow `promote.md` in this folder. Without an id, list the kit candidates.
+- **papercuts**: `python3 <hooks/scripts>/papercuts.py list` shows the friction threads reported
+  with the kit itself, by kit part, most reported first. Offer the top one or two as claude-kit
+  work, with the papercut text as the problem statement. `close <id> [note]` once its fix is
+  merged (a new report of it reopens it); `reopen <id>` takes a close back.
 - **news**, **list**, **stats**: `$L news .`, `$L list --all .`, `$L stats .`; show the output,
   shortened to what the user asked about.
 

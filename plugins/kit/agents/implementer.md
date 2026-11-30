@@ -67,7 +67,6 @@ the format below, about 25 lines; the detail lives in the PR body and the eviden
    command) goes under OPEN, for the coordinator to add to `CLAUDE.local.md`.
 
 Your report:
-
 ```
 STATUS: done | blocked | partial
 CHANGED: <files, one line each, with what changed>
@@ -77,4 +76,5 @@ EVIDENCE: <what you exercised and the evidence files>
 RISK: <low | medium | high> - <why>
 DECISION: <a judgment call you made that the user could veto, one line each; omit when none>
 OPEN: <questions for the coordinator, sites left out of scope, unrelated issues noticed>
+FRICTION: <per kit hook, skill or rule that blocked harmless work or misled you: <part> - tried, expected, got, fix; omit when none>
 ```

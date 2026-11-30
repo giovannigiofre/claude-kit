@@ -70,6 +70,7 @@ EVIDENCE: <each command or check run, with the result line quoted>
 PROBLEMS: <numbered: file:line, the trigger, the wrong outcome, why nothing catches it; empty if PASS>
 QUESTIONS: <concerns you could not show; empty when there are none>
 NOT CHECKED: <what you could not verify and why>
+FRICTION: <per kit hook, skill or rule that blocked harmless work or misled you: <part> - tried, expected, got, fix; omit when none>
 ```
 
 PASS needs direct evidence for every part of the done check. If something material is

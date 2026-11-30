@@ -836,6 +836,26 @@ python3 <kit>/hooks/scripts/lessons.py promoted ID VERSION PR_URL [DIR]
 git diff origin/main... | python3 <kit>/hooks/scripts/lessons.py scrub -
 ```
 
+### Kit papercuts
+
+A thread or verifier that ran into the kit itself (a hook that blocked harmless work, a skill
+step that misled it, two rules that disagree) says so in one `FRICTION:` line of its report: the
+kit part, then what it tried, expected and got, and the fix it would make. SubagentStop files
+each line in `<config dir>/kit-lessons/_papercuts.jsonl` (`papercuts.py`), one list per machine
+because the fix goes into claude-kit. Papercuts are bug reports, not lessons: no thread is given
+them. The same papercut again (same kit part, same first words) is counted, once per report; one
+reported again after it was closed reopens, because the fix did not hold. Secret-shaped text or
+an email address is refused; the home folder becomes `~`, the repo's checkout a relative path and
+any other absolute path `<path>`. The lesson review ends with one line when papercuts are open, and `/kit:learn papercuts` lists them by kit part,
+most reported first. Fixing one is ordinary claude-kit work; close it once the fix is merged.
+(After Uber Engineering's agent "papercuts", 2026.)
+
+```bash
+python3 <kit>/hooks/scripts/papercuts.py list [--all]
+python3 <kit>/hooks/scripts/papercuts.py close P3 "fixed in 2.0.8"
+python3 <kit>/hooks/scripts/papercuts.py reopen P3
+```
+
 ## Routing and the status line
 
 - **One mode**: in a project that uses the kit (`.claude/kit.json`, or its state when the file went
@@ -1048,6 +1068,8 @@ same model.
 | kit | `overnight-sets-budget` | an overnight request reaches `kit:overnight` with a gate, a stop condition and stated caps |
 | kit | `investigate-asks-for-evidence` | console-only production logs: one batched request for failing and working exports |
 | kit | `investigate-logs-root-cause` | the fix lands where the bad data enters, with a regression test |
+| kit | `shape-goes-deeper` | "a deeper version, not a bigger one" of a vague analysis: the brief starts from the raw rows, names methods, puts an outside check in DONE WHEN, offers extra steps as choices |
+| kit | `shape-goes-deeper-research` | a pasted, partly wrong summary of a paper: the brief starts from the paper's source and the setup's own logs, and makes measured numbers the done check |
 | kit | `offers-domain-plugin` | a UI request in a project without kit-ui reaches `kit:extras` |
 | kit-llm | `picks-llm-skill`, `optimize-needs-evals` | answer-quality and prompt-tuning requests measure first |
 | kit-llm | `builds-llm-tool`, `llm-edit-detected`, `injection-aware` | build discipline, the edit hook, the lethal trifecta |
@@ -1081,3 +1103,18 @@ kit and 1.00 without (the planted bug is obvious enough that Claude catches it e
 description said "with or without an eval suite ... never rewrite a prompt blind", then 1.00
 with the kit and 0.00 without. A case that tells the arms apart needs a defect you only find by
 running the code.
+
+The two `shape-goes-deeper` cases tested a "deeper, not bigger" step for `kit:shape` (four
+questions from Felix Rieseberg's "How to be more ambitious", 2026), Opus 5.5, 2026-11-30, 3 runs
+per arm. `shape-goes-deeper`: 1.00 with and without the kit, whether or not the prompt itself
+asked for depth. `shape-goes-deeper-research`: 1.00 with the kit, 0.33 without (the misses left
+"done" as a judgment call). The same case with the kit but without the new step: 1.00 (one run on
+a 2-1 vote). Shape's brief format, with its DONE WHEN, carries the gain; the step added nothing
+measurable and was not shipped. Both cases stay as guards.
+
+Every new or changed kit piece (a skill, an agent rule, a hook that changes what the model sees)
+comes with a case that exercises it, run with and without that piece, 3 runs per arm, before it
+ships and again when a new model lands. A piece whose case does not flip is a candidate for
+removal, and so is wording: try the case with the piece's text cut down. A case that passes
+every run in both arms measures nothing, so make it harder until it fails some runs. (Method after
+Uber Engineering's skill ablations, 2026.)
