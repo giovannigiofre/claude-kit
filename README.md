@@ -26,11 +26,13 @@ whole interface: the coordinator picks the skill, starts the work and tells you 
 | Thinking it through first | "let's think about X first" | the coordinator reads and reasons and changes nothing until you say go, then the conclusion becomes an item; `/kit:handoff` sends it to another open session or a new background session instead |
 | Finding work | "what should we work on?" | `kit:scout`: read-only explorers write deduplicated proposal cards (A mechanical, B needs judgment, C human-only) into `.kit/lead/proposals/`; `next` takes the A cards |
 | Something broke | describe it | `kit:investigate`: evidence (asks you once, with exact export steps), reproduction, hypotheses, a regression-tested fix |
-| UI, LLM, desktop-app or web-ops work | describe it | the kit asks "Use Kit UI / Kit LLM / Kit Desktop / Kit Web Ops for this?" and installs that plugin for the project on yes |
+| AI engineering | describe it | `kit-llm` loads in every project: the coordinator sends work on LLM calls, prompts, agents, evals, RAG or model choice to `kit-llm:ai-engineer`, which researches the current state of the art with sources first, then builds with `llm-build` and measures with `llm-evals` |
+| UI or desktop-app work | describe it | the kit asks "Use Kit UI / Kit Desktop for this?" and installs that plugin for the project on yes (`kit-web-ops`, like `kit-llm`, is user scope) |
 | Merging | nothing, or say so | you merge; say "merge green PRs yourself" and the coordinator saves `lead.merge: agent` in `kit.json` |
 | Finishing by hand | "ship it" | `kit:go`: PR with intent, live evidence (the gate run is recorded on the exact tree), what was fixed, risk; keeps CI green; merges if the project allows it |
-| Evening | "tonight keep doing X until Y" | `kit:overnight` starts at once, detached: a fresh session per small step, a commit only when the gate passes, 40 iterations and USD 25 unless you name other caps, the branch pushed once at the end |
-| Every two weeks or so | nothing, or "what has the kit learned?" | when the review is due the coordinator runs `kit:learn` itself: it tidies the lesson ledger, turns repeated corrections into checks or rules and prunes instructions that no longer help, asking you only before it changes an instruction file or `.claude/kit.json` (at most 4 changes); capture and distilling run on their own, `sweep` reads transcripts for repeated corrections |
+| Evening | "lavora stanotte, recap alle 8", "fino a domani mattina" | a night run starts on its own: `away on`, the board keeps moving, no new work once the plan's usage reaches 90% (the mod's weekly stop, and `night.py gate`), a recap at 08:00 in the same chat (CronCreate; in Orca too) |
+| One objective, for hours | "tonight keep doing X until Y" | `kit:overnight` starts at once, detached: a fresh session per small step, a commit only when the gate passes, stopping at 90% plan usage unless you name other caps, the branch pushed once at the end |
+| Every two weeks or so | nothing, or "what has the kit learned?" | your corrections in chat ("d'ora in poi...", "è sbagliato") become lessons at session end and before a compaction, told in one line at the next start; when the review is due the coordinator runs `kit:learn` itself: it tidies the lesson ledger, turns repeated corrections into checks or rules and prunes instructions that no longer help, asking you only before it changes an instruction file or `.claude/kit.json` (at most 4 changes); capture and distilling run on their own, `sweep` reads transcripts for repeated corrections |
 
 Your time goes to the two ends: saying what you want, and judging the PR. The middle is the
 threads' job.
@@ -97,7 +99,8 @@ PushNotification (desktop, or phone with Remote Control). Safety in plain words:
                          worktree too); turns a kit:verifier FAIL into candidate lessons; gate
                          failures are captured too, guard denials only counted (no tokens), all
                          into ~/.claude/kit-lessons/, outside every repo (see docs/reference.md)
-   SessionEnd            runs the distiller in the background once 5 new events are pending
+   SessionEnd            counts the owner's corrections in the session as lessons (corrections.py,
+                         also at PreCompact); runs the distiller in the background once 5 new events are pending
                          (merge, retire shipped fixes, propose retiring stale lessons and
                          hardening; each told once, with undo)
 ```
@@ -125,12 +128,13 @@ what you say fits it; one listed with a slash runs only when typed):
 | `kit:designer` | A thread for UI and visual work: research first (domain, peers, three or more strong-brand references cited by file or URL), one direction with reasons, phone first, built in its worktree, checked by linters, a real-browser inspector and an unslop pass; returns before and after screenshots and the owner's pick as multiple choice with a recommendation. Its method files (`plugins/kit/designer/`) load only when used |
 | Hooks + mod | `protect`, `guard`, `on_edit`, `bash_edits`, `permission`, `stop_check`, `session_start`, `subagent_start`, `subagent_stop` (files each thread's report and each verdict under its item), the lesson ledger `lessons.py`, `gate.py` (runs `check` or `verify` and records the tree it passed on: the evidence a PR body cites), `items.py` and `proposals.py` (the coordinator's items and proposal cards on disk); the mod (`kit.tsx`: status line with threads waiting for you, a native notification when the board gains work for you) |
 
-**Domain plugins** (project scope, offered by `kit:extras` when a task needs them):
+**Domain plugins** (`kit-llm` and `kit-web-ops` at user scope since kit 2.1, by `install.sh`: the owner's daily
+work, and offered 0 times in 30 days while they waited for `kit:extras`; `kit-ui` and `kit-desktop` project scope, offered by `kit:extras`):
 
 | Plugin | Skills |
 |---|---|
 | `kit-ui` | `kit-ui:ui` (impeccable and taste as one team, one precedence rule, one done-check), `kit-ui:direction` (three visual directions as mixes of pinned public design systems, the owner's pick, a checkable hierarchy spec, an independent review), `kit-ui:brand` (three brand boards, then an applied design system) |
-| `kit-llm` | `kit-llm:llm-build` (build checklist A-H for code that calls an LLM), `kit-llm:llm-evals` (error analysis, calibrated judges, then prompt optimization or model choice), and a hook that spots LLM code on edit |
+| `kit-llm` | `kit-llm:ai-engineer` (a thread for AI engineering: state of the art with sources first, then build and evals), `kit-llm:llm-build` (build checklist A-H for code that calls an LLM), `kit-llm:llm-evals` (error analysis, calibrated judges, then prompt optimization or model choice), and a hook that spots LLM code on edit |
 | `kit-web-ops` | `kit-web-ops:web-ops` (Cloudflare DNS, tokens, Workers secrets and analytics; Search Console, Site Verification, CrUX and PageSpeed keys; Bing Webmaster and IndexNow; a playbook to connect a site to the search engines; a doctor for logins and active accounts). CLI and REST first; the research behind it is in `plugins/kit-web-ops/docs/research.md` |
 | `kit-desktop` | `kit-desktop:desktop` (a native desktop app seen and operated through its accessibility tree with Vercel Labs' agent-desktop CLI: headless, from a thread too, evidence as values read back; the review is in CATALOG.md) |
 
@@ -152,9 +156,9 @@ git clone https://github.com/giovannigiofre/claude-kit.git ~/Documents/repositor
 ~/Documents/repositories/claude-kit/install.sh            # or: install.sh --github
 ```
 
-That registers the marketplace and installs `kit` at user scope. `kit-ui`, `kit-llm`, `kit-desktop` and `kit-web-ops` are
+That registers the marketplace and installs `kit`, `kit-llm` and `kit-web-ops` at user scope. `kit-ui` and `kit-desktop` are
 installed per project when the kit offers them, or by hand:
-`claude plugin install kit-llm@claude-kit --scope project`.
+`claude plugin install kit-ui@claude-kit --scope project`.
 
 **On every machine, the kit sets itself up.** At the first session (or in `install.sh`), Claude
 explains and asks once to add two things to `~/.claude/settings.json`, which no plugin or project

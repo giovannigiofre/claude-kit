@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""SessionEnd: once distill.EVENTS_TO_RUN lessons events are pending for this repo, run the
-distiller (distill.py) in a detached process, so the session ends without waiting. Silent. A
+"""SessionEnd: count the owner's corrections in the session (corrections.py); then, once
+distill.EVENTS_TO_RUN lessons events are pending for this repo, run the distiller (distill.py) in a detached process, so the session ends without waiting. Silent. A
 project that has not opted in (kitlib.load_config) does nothing. Standard library only.
 """
 
@@ -17,6 +17,11 @@ def main():
     config, _ = kitlib.load_config(root)
     if config is None:
         return 0
+    try:
+        import corrections
+        corrections.capture(data)  # before the distiller counts what is pending
+    except Exception:
+        pass
     try:
         import distill
         if distill.pending(root) >= distill.EVENTS_TO_RUN:

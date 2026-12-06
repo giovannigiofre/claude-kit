@@ -11,7 +11,8 @@ A repo is its normalized git origin (any checkout or worktree shares one ledger)
 the slug is auto_mode_sync's. Only kit code writes here, so a cloned repo cannot plant a lesson.
 
 Lessons come from deterministic capture, at no token cost: the verifier's FAIL problems
-(SubagentStop), gate failures (Stop), guard denials, and a one-time, idempotent import of the
+(SubagentStop), gate failures (Stop), guard denials, the owner's corrections in a session
+(corrections.py, SessionEnd and PreCompact), and a one-time, idempotent import of the
 verifier's memory and the user's feedback memories (SessionStart). A repeat of the same key is
 counted, not added; one counted after the lesson was delivered is a miss. New automatic lessons
 start as candidates and turn active on their second sighting; at most NEW_PER_DAY turn active per
@@ -400,7 +401,7 @@ def observe(slug, key, kind, text, src, ref="", agents=AGENTS, projects=(), acti
     return found["id"]
 
 
-def capture(cwd, src, key, text, kind="pitfall", agents=AGENTS, ref="", once_per="", scope=""):
+def capture(cwd, src, key, text, kind="pitfall", agents=AGENTS, ref="", once_per="", scope="", activate_at=2):
     """A hook saw something worth counting. Appends an event and counts the lesson; at most once
     per `once_per` (a session, agent or report id) for the same key. Never raises."""
     try:
@@ -421,7 +422,7 @@ def capture(cwd, src, key, text, kind="pitfall", agents=AGENTS, ref="", once_per
         if not text:
             return None
         register(info)
-        return observe(info["slug"], key, kind, text, src, ref, agents, [info["origin"]])
+        return observe(info["slug"], key, kind, text, src, ref, agents, [info["origin"]], activate_at)
     except Exception:
         return None
 

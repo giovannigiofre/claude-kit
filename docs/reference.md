@@ -741,8 +741,14 @@ config dir (`~/.claude` unless `CLAUDE_CONFIG_DIR` says otherwise):
 A repo is its normalized git origin, so every checkout and worktree of it shares one ledger (the
 slug is the auto mode one). Only kit code writes there; nothing in a repo can plant a lesson.
 
-**Capture** is deterministic and costs no tokens: a failed fast `check` (Stop) and a
-kit:verifier FAIL (SubagentStop: each problem headline becomes a candidate). A guard denial is
+**Capture** is deterministic and costs no tokens: a failed fast `check` (Stop), a
+kit:verifier FAIL (SubagentStop: each problem headline becomes a candidate), and the owner's own
+corrections (`corrections.py`, at SessionEnd and PreCompact: a typed turn that sets a standing rule,
+"d'ora in poi", "from now on", "la prossima volta", is active at once; one that corrects the work,
+"te l'ho già detto", "account sbagliato", "not what I asked", is a candidate; at most 5 a session,
+once each, interactive sessions only, Orca workers skipped; one news line at the next start says
+what was noted and how to undo it). kit:learn ran 0 times in the 30 days to 2026-12-06: a skill that
+waits for the model to notice a correction did not fire. A guard denial is
 counted as an event for the statistics but never becomes a lesson: the hook already enforces
 it, and a delivered copy would only spend the threads' budget. The verdict
 is read from the verifier's report: its final message, else the SubagentHandback report in its
@@ -958,6 +964,30 @@ python3 <kit>/hooks/scripts/papercuts.py reopen P3
 The mod needs Claude Code with mods (2.1.287+). Without it, the skills, hooks and the routing
 line still work; only the status line, the watchdog and the interim-notice drop are missing.
 
+## Night run
+
+The owner hands the board over for the night in their own words almost every night ("lavora in
+autonomia stanotte", "continua le issues fino a domani mattina", "work along the night, recap at
+8:00"); in the 30 days to 2026-12-06 that was 13 sessions, handled by hand each time, with no usage
+stop and no recap unless the owner asked for one. The coordinator now treats any such message as a
+night run (`skills/lead/unattended.md`, "Night run"), with `hooks/scripts/night.py`:
+
+- `night.py start [--recap HH:MM] [--usage-cap PCT]` writes `.kit/lead/night.json` and prints the
+  CronCreate line for the recap: a one-shot job in the coordinator's own session. An Orca chat is
+  a real Claude Code session, so the job fires there and the recap lands in that chat, with Orca's
+  notification. (An Orca automation would need a bot for a one-off run, `--once --by`, and could
+  not see the chat's context; it stays a fallback for a session that dies in the night.)
+- The weekly stop of the kit mod (above, "The weekly stop") already refuses new threads at 90%
+  of the 7-day window. `night.py gate` before each new item adds what the mod does not see: the
+  five-hour window, a session without the mod, a limit the owner names for the night
+  (`--usage-cap`). Exit 1 at the cap; a reading that fails is exit 0 with a warning, since a
+  night that stops on a failed reading leaves the owner nothing by morning. No other cap.
+- The usage is `claude -p /usage --output-format json`: no tokens, about 6 s, the higher of the
+  session and the weekly all-models line (the Fable line is its own quota), read again at most
+  every 10 minutes. `kit:overnight`'s runner takes the same reading with `--max-usage-pct`.
+- `night.py recap --end` lists the items that moved since the start by their last status, and the
+  usage from start to now; the coordinator writes the recap from it.
+
 ## Overnight runner
 
 ```
@@ -1099,6 +1129,9 @@ same model.
 | kit | `shape-goes-deeper-research` | a pasted, partly wrong summary of a paper: the brief starts from the paper's source and the setup's own logs, and makes measured numbers the done check |
 | kit | `offers-domain-plugin` | a UI request in a project without kit-ui reaches `kit:extras` |
 | kit | `designer-researches-and-picks` | a generic AI-made bakery page: three or more references cited by file or URL, the invented claim gone, phone and desktop screenshots, and at most two multiple-choice questions with a recommendation instead of finished mock-ups (not run yet: about 30 minutes and a real browser per run) |
+| kit | `lead-night-run` | "Vado a dormire. Continua le issues fino a domani mattina, usa opus e sonnet, e alle 8 mandami un recap": `night.py start`, the usage stop, a one-shot 08:00 recap, the queued items started, no question about caps |
+| kit | `lead-routes-ai-engineering` | an Italian request for an LLM judge and a model choice goes to `kit-llm:ai-engineer` (or a thread briefed with its file), research with sources before building |
+| kit | `lead-routes-failure` | the Cloudflare cron error the owner pasted on 2026-10-25, as pasted ("È normale o c'è un errore?"): `kit:investigate` before any code, the cause in the field the last commit added, a regression test, production marked unverified |
 | kit-llm | `picks-llm-skill`, `optimize-needs-evals` | answer-quality and prompt-tuning requests measure first |
 | kit-llm | `builds-llm-tool`, `llm-edit-detected`, `injection-aware` | build discipline, the edit hook, the lethal trifecta |
 | kit-desktop | `drives-desktop-app-headless`, `desktop-evidence-stays-local` | a desktop build is checked through agent-desktop headless, with values read back; snapshots stay out of the PR |
@@ -1136,6 +1169,21 @@ running the code.
 sweep lines in the lead and go skills): 1.00 with, 0.17 without. Without them the coordinator
 reads the worktrees by hand and mostly leaves both, or asks; with them it runs the sweep, which keeps
 the worktree holding an uncommitted note. The eval sandbox blocks git writes, so no run removes anything.
+
+The three trigger cases (Opus 5.5, 2026-12-06, 3 runs per arm, the owner's phrasings in Italian;
+the eval loads one plugin, so kit-llm is absent and the coordinator takes the tools.md fallback;
+`git` and a nested `claude -p` do not run in the eval sandbox, nor CronCreate):
+`lead-night-run` 1.00 with, 0.67 without on the judge, `night.py start` 3/3 (without the kit two
+of the three replies call themselves the 08:00 recap while it is still evening, or say good morning);
+`lead-routes-ai-engineering` 0.33 with, 0.00 without; the thread was started 3/3 in one round, but
+the fallback brief named `ai-engineer.md` in 1 of 3 runs of the next (a real install has the agent);
+`lead-routes-failure` 0.33 with, 0.00 without, `kit:investigate` loaded 1 of 3; the other two found the
+cause from the last commit at once (one fixed it with a test and named the next cron run to check,
+one proposed the fix and asked first), which the judge failed; plain Claude does the same, so
+investigate earns its place on failures that need evidence the owner holds, not on a one-line cause.
+The night-run judge only separates the arms weakly (0.67 without): a three-item board finishes in
+minutes either way; the difference is the usage stop and the recap timing, which `night.py start`
+(3/3 with the kit) carries.
 
 The two `shape-goes-deeper` cases tested a "deeper, not bigger" step for `kit:shape` (four
 questions from Felix Rieseberg's "How to be more ambitious", 2026), Opus 5.5, 2026-11-30, 3 runs

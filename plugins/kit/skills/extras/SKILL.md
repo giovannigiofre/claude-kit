@@ -19,6 +19,10 @@ Signs a project uses the web-ops services: a `wrangler.toml`/`wrangler.jsonc`, `
 `GSC_*`, `CRUX_*` or `BING_*` names in its workflows or env files, or a search-engine setup step in
 its docs.
 
+`kit-llm` and `kit-web-ops` are the owner's daily work, so `install.sh` puts them at user scope;
+when one is missing all the same, install it with `--scope user` without asking and use it now
+(step 2). The question below is for `kit-ui` and `kit-desktop`.
+
 1. **Ask once** with AskUserQuestion, header "Kit plugin": "This looks like <UI | LLM | Desktop | web ops> work.
    Use Kit <UI | LLM | Desktop | Web Ops> for it?"
    - **Yes, for this project (Recommended):** install it for the project and use it now.

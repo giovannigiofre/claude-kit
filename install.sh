@@ -10,6 +10,9 @@ command -v python3 >/dev/null || { echo "python3 is required by the kit hooks"; 
 claude plugin marketplace list 2>/dev/null | grep -q "claude-kit" || claude plugin marketplace add "$SRC"
 claude plugin marketplace update claude-kit >/dev/null 2>&1 || true
 claude plugin list 2>/dev/null | grep -q "kit@claude-kit" || claude plugin install kit@claude-kit --scope user
+# AI engineering and a site's outside services are daily work for the owner, so these two load in
+# every project instead of waiting for kit:extras to offer them (2026-12 audit: offered 0 times in 30 days)
+for p in kit-llm kit-web-ops; do claude plugin install "$p@claude-kit" --scope user >/dev/null 2>&1 || true; done
 claude plugin list | grep -A2 "kit@claude-kit"
 # This machine's user settings (no AI attribution; agents may rewrite their own branches).
 # Claude also offers them at the first session; answering here saves that question.

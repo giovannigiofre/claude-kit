@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: lead-routes-failure
+description: A production failure the owner pastes in their own words (Italian, the log line as they copied it) reaches kit:investigate before any code changes, so the fix starts from the evidence, finds the cause in the query, lands with a regression test, and says what to check in production.
+tags: [lead, investigate, italian]
+context:
+  scaffold_script: fixture.sh

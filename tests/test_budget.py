@@ -49,9 +49,11 @@ PLUGINS = ROOT / "plugins"
 # from a phone and does not type slash commands), so their descriptions are always on, about 1500 chars.
 # kit-web-ops 1200 on 2026-11-17: one skill, loads only in projects that run their own sites.
 # kit 4200 -> 4260 on 2026-11-24: the kit:extras clause that offers kit-web-ops, next to kit-desktop's (4256 chars).
+# kit-llm 1200 -> 1300 on 2026-12-06 for kit-llm:ai-engineer (about 270 chars): AI engineering is the owner's daily
+# work and went to plain kit:implementer threads 93 times in 30 days, never through kit-llm.
 # kit 4260 -> 4560 on 2026-12-06 for kit:designer (about 290 chars): it replaces the user-scope
 # ~/.claude/agents/designer.md (about 200 chars, removed by orca/install.sh), so about 90 more overall.
-ALWAYS_ON_BUDGET = {"kit": 4560, "kit-ui": 1300, "kit-llm": 1200, "kit-desktop": 1200, "kit-web-ops": 1200}
+ALWAYS_ON_BUDGET = {"kit": 4560, "kit-ui": 1300, "kit-llm": 1300, "kit-desktop": 1200, "kit-web-ops": 1200}
 MAX_DESCRIPTION = 1024
 SUBAGENT_LESSONS = 2400  # about 600 tokens, injected into every kit:implementer and kit:verifier
 SESSION_LESSONS = 1600  # about 400 tokens, added to the session start text

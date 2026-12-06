@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: lead-routes-ai-engineering
+description: In a kit project, AI-engineering work asked in the owner's words (Italian) goes to the kit-llm ai-engineer thread, which must research the current state of the art with sources before building, instead of a plain kit:implementer brief.
+tags: [lead, llm, italian]
+context:
+  scaffold_script: fixture.sh
