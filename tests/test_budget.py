@@ -60,6 +60,7 @@ SESSION_LESSONS = 1600  # about 400 tokens, added to the session start text
 # the coordinator line session_start.py prints in a kit project (start and compaction); its length
 # comes out of SESSION_LESSONS, so this cap keeps most of that room for the lessons
 COORDINATOR_MAX = 450
+ORCA_MAX = 500  # the Orca-mode line (kitlib.ORCA_MODE) with an installed plugin's path in it
 # the line printed instead of the header while kit.json is missing in a kit project; it also comes
 # out of SESSION_LESSONS, measured here with a long checkout path in its restore hint
 MISSING_MAX = 500
@@ -227,6 +228,10 @@ def main():
     if len(session_start.COORDINATOR) > COORDINATOR_MAX:
         problems.append(f"plugins/kit/hooks/scripts/session_start.py: COORDINATOR is {len(session_start.COORDINATOR)} "
                         f"chars (max {COORDINATOR_MAX})")
+    import kitlib  # noqa: E402
+    orca = kitlib.ORCA_MODE.format(wait="/home/someone/.claude/plugins/cache/claude-kit/kit/2.0.1/hooks/scripts/pr_wait.py")
+    if len(orca) > ORCA_MAX:  # it takes the coordinator line's place in Orca mode
+        problems.append(f"plugins/kit/hooks/scripts/kitlib.py: ORCA_MODE is {len(orca)} chars (max {ORCA_MAX})")
     how = ("in /home/someone/code/a-project-with-a-long-name, `git show abcdef12^:.claude/kit.json > "
            ".claude/kit.json` (its last version in git), else /kit:init")
     forget = "python3 /home/someone/.claude/plugins/cache/claude-kit/kit/2.0.1/hooks/scripts/items.py forget"

@@ -11,7 +11,7 @@ queued item on disk, else a class A proposal card, else the backlog that `.claud
 `lead.backlog` or `lead.read` points to).
 
 You are the conversation; threads do the work. You decide what becomes a thread, brief it, keep
-the board and talk to the user. You see what threads report, not every step they take.
+the board and talk to the user; you see their reports, not each step. In Orca mode the bot leads.
 
 ## The board
 
@@ -96,7 +96,7 @@ this conversation, so the brief carries everything it needs:
   UI work without kit-ui here: offer it first (`kit:extras`). Thread facts go in a gitignored
   `CLAUDE.local.md` listed in `.worktreeinclude`; `lead.notes` is yours only;
 - the ship mode: `local` commits on its branch; `pr` also pushes and opens a PR with Intent,
-  Evidence, Fixed along the way and Risk; `pr+fix` also watches CI and fixes failures;
+  Evidence, Fixed along the way and Risk; `pr+fix` also follows the PR with `pr_wait.py` until it is ready;
 - the effort and model, passed on the Agent call ([fresh-eyes.md](fresh-eyes.md), "Effort and model"):
   Sonnet at `medium` by default, `high` for a bug, a flaky test or a change that must find every
   caller, Opus for high risk (auth, money, data migrations, security, legal rules) and after
@@ -115,7 +115,7 @@ When a thread reports:
   a scoped fix for those files, not a new brief; a verdict whose `REVIEWED:` sha is no longer the
   branch head is stale. Then mark it `review` (`done` for local work) and apply the merge policy.
   `DECISION:` lines in a report go into your reply once, so the user can veto them. Once a PR is
-  merged, `I done` it (archives it, prints `I records`, set on your first run), update the places
+  merged, tell each thread with another open PR in that repo to rebase (SendMessage), `I done` it (archives it, prints `I records`, set on your first run), update the places
   it touches, tell the user; then, and when you start or resume, `worktrees.py sweep --apply` in the background (tools.md).
 - **Blocked, a question, or still failing after 3 rounds:** `needs-you`, the question in one line.
 

@@ -45,24 +45,22 @@ kunchenguid/no-mistakes, MIT. Nothing copied.)
    and `gh pr create` (unless `no-pr`) with sections **Intent**, **Changes**,
    **Evidence**, **Fixed along the way**, **Risk**, **Open**; attach screenshots and logs with
    `--attach <file>` (gh 2.99+). Follow the repo's commit and PR conventions.
-7. **Keep CI green** (unless `no-babysit`). With the Claude GitHub App on the repo,
-   `/autofix-pr` watches the PR from the cloud. Otherwise run `gh pr checks <PR> --watch` in the
-   background, one watcher per PR (its exit wakes you; no sleeping or polling, and a notice that
-   it is still running needs no reply); on a failure read the log (`gh run
-   view <id> --log-failed`), fix the root cause, re-run step 4 for what you touched, push; at
-   most 3 rounds, then report. A merge conflict: sync as in step 3. Review comments that ask
-   for a product decision go to the user. If CI takes longer than about 10 minutes, hand over
-   to Claude Code's own loop: a bare `/loop` tends this branch's PR (comments, failed CI,
-   conflicts) at its own pace, the way `.claude/loop.md` says when the project has one (that
-   file also tells it to reschedule while the PR is open: since 2.1.319 a self-paced loop that
-   does not reschedule ends). (`/kit:go babysit` works when the user types it; a scheduled
-   prompt cannot invoke a user-only skill.)
+7. **Follow the PR until it is ready** (unless `no-babysit`). Run
+   `python3 ${CLAUDE_SKILL_DIR}/../../hooks/scripts/pr_wait.py <PR>` in the background with a Bash
+   timeout of 7200000, one per PR: no model runs while it waits, and its exit wakes you with what
+   changed. `ACTION`: a failed check (read `gh run view <id> --log-failed`, fix the root cause,
+   re-run step 4 for what you touched, push), a conflict or a base that moved (sync as in step 3),
+   review comments (fix, or answer each on GitHub; a product decision goes to the user); then start
+   the wait again, at most 3 fix rounds before you report. `DEADLINE`: start it again. `READY`,
+   `MERGED` or `GAVE UP`: go on to step 8. No sleeping, polling or `/loop` for this.
 8. **Merge per the project's policy** (`.claude/kit.json` `lead.merge`): `agent` merges once CI
    is green, nothing from the review is open and the risk is not high (`gh pr merge --squash
    --delete-branch`, or the method the repo allows); `user`, or a high risk, leaves the PR for
    the user. Not set means `user`: leave the PR for the user without asking; when they say
    otherwise, save their answer there.
-   After a merge, `python3 <kit>/hooks/scripts/worktrees.py sweep --apply` (in the background)
+   After a merge, tell the owner of each other open PR in the repo to rebase on the base (a thread
+   by SendMessage, an Orca worker by its message), then
+   `python3 <kit>/hooks/scripts/worktrees.py sweep --apply` (in the background)
    removes the branch's worktree and the others whose work is finished; it keeps anything in use
    or with work in it.
 9. **Report** in a few lines: branch, PR, evidence verdict, risk, CI state, merged or waiting,

@@ -166,8 +166,8 @@ def item_line(cwd):
     which Claude Code does not protect, but the script stays the one way: it is right in both layouts."""
     main = enabled(cwd)
     config, _ = kitlib.load_config(main) if main else (None, None)
-    if not main or not (kitlib.board_file(main, config).parent / "items").is_dir():  # no items, nothing to log
-        return ""
+    if not main or kitlib.orca_mode(config) or not (kitlib.board_file(main, config).parent / "items").is_dir():
+        return ""  # no items (or Orca mode: Orca keeps them), nothing to log
     script = Path(__file__).resolve().parent / "items.py"
     return (f"kit: Claude Code asks the owner before any write inside {main}/.claude (mkdir, a redirection, "
             f"Write, Edit) and you wait until they answer: never write there yourself. Log an event on your item "

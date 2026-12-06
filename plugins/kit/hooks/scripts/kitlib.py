@@ -1164,6 +1164,46 @@ def personal_config():
     return Path.home() / ".claude" / "kit.json"
 
 
+# What Orca (the multi-agent IDE, 1.4) puts in the environment of every agent it starts, read from
+# its app bundle and a worker's own environment (2026-12-06): a structured chat or a dispatched
+# worker has ORCA_AGENT_SESSION_ID and ORCA_TERMINAL_HANDLE, a terminal pane ORCA_PANE_KEY, a
+# bot's own run ORCA_BOT_TOOLS_TOKEN; Claude Code started by Orca also has
+# CLAUDE_CODE_ENTRYPOINT=orca. Any one of them means Orca started this session.
+ORCA_ENV = ("ORCA_AGENT_SESSION_ID", "ORCA_TERMINAL_HANDLE", "ORCA_PANE_KEY", "ORCA_BOT_TOOLS_TOKEN")
+
+
+def under_orca(environ=None):
+    """True when Orca started this session (ORCA_ENV, or CLAUDE_CODE_ENTRYPOINT=orca)."""
+    env = os.environ if environ is None else environ
+    return any(env.get(name) for name in ORCA_ENV) or env.get("CLAUDE_CODE_ENTRYPOINT", "").lower() == "orca"
+
+
+def lead_coordinator(config):
+    """kit.json `lead.coordinator`: `orca` when the project's Orca bot coordinates, else `kit`."""
+    lead = config.get("lead") if isinstance(config, dict) else None
+    value = lead.get("coordinator") if isinstance(lead, dict) else None
+    return "orca" if isinstance(value, str) and value.strip().lower() == "orca" else "kit"
+
+
+def orca_mode(config, environ=None):
+    """Orca mode: the project has an Orca bot that coordinates (kit.json `lead.coordinator`
+    "orca") and Orca started this session. Then no kit:lead routing, no board or items, no
+    status-line board and no kit notification: Orca's items, workers and notices do that. Both
+    are needed: the same project in a terminal or a cloud session keeps the kit's coordinator,
+    and another project opened in Orca, with no bot of its own, keeps it too."""
+    return lead_coordinator(config) == "orca" and under_orca(environ)
+
+
+ORCA_MODE = ("kit: Orca mode (lead.coordinator \"orca\", started by Orca): the project's Orca bot coordinates. "
+             "Skip kit:lead, the board and items (.kit/lead) and PushNotification; gates, guard, agents, lessons "
+             "and night mode run as usual. Follow a PR you open with `python3 \"{wait}\" <pr>` in the background "
+             "(Bash timeout 7200000): it spends no tokens while it waits.")
+
+
+def orca_mode_line():
+    return ORCA_MODE.format(wait=Path(__file__).resolve().parent / "pr_wait.py")
+
+
 def personal_mode():
     """`light` when the personal kit.json says so, else `` (the coordinator, in a kit project)."""
     value, _ = read_json(personal_config())

@@ -53,7 +53,7 @@ slip past it. The OS boundary is the Bash sandbox (the kit's "Sandbox" safety pr
                    guard.attribution = "allow" turns this rule off
   wait             a foreground wait that holds the turn (and, in a thread, its caller): sleep
                    over 60 s (guard.sleepMaxSec), a while/until loop that sleeps while it polls
-                   (not `while read`), gh run watch or gh pr checks --watch; never a Monitor
+                   (not `while read`), gh run watch, gh pr checks --watch or pr_wait.py; never a Monitor
                    command, one run in the background or ended with &, or one allowCommands
                    names; guard.waits = false turns this rule off
   memory           the kit verifier (agent type kit:verifier only) writing a memory file (a
@@ -1604,6 +1604,8 @@ def check_wait(command, tool_input, opts=None):
             return ("deny", "wait", "gh run watch in the foreground")
         elif name == "gh" and argv[1:3] == ["pr", "checks"] and any(a == "--watch" or a.startswith("--watch=") for a in argv):
             return ("deny", "wait", "gh pr checks --watch in the foreground")
+        elif name in ("python", "python3") and len(argv) > 1 and Path(argv[1]).name == "pr_wait.py" and "--once" not in argv:
+            return ("deny", "wait", "pr_wait.py in the foreground (it waits up to its --deadline)")
     return None
 
 

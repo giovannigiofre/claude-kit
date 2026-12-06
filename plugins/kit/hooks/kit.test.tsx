@@ -3,10 +3,10 @@ import type { On } from 'claude-code'
 
 // The world beneath the kit mod: a repo at /repo, a home at /home/u, files in memory.
 function world(on: On, files: Record<string, string> = {}, agents: any[] = [], exitCode = (_argv: string[]) => 0,
-               stdout = (_argv: string[]) => '/repo\n') {
+               stdout = (_argv: string[]) => '/repo\n', env: Record<string, string> = {}) {
   mock.store(on)
   const clock = mock.clock(on, { now: 1_000_000 })
-  mock.env(on, { HOME: '/home/u' })
+  mock.env(on, { HOME: '/home/u', ...env })
   const written: Record<string, string> = {}
   on('session.cwd', () => ({ value: '/repo' }))
   on('session.surfaces', () => ({ value: ['terminal'] }))
@@ -84,6 +84,45 @@ test('the status line follows the board on every tick', async ($, on) => {
   ].join('\n')
   await clock.advance(15000)
   expect(lines.at(-1)).toBe('$1.50')
+})
+
+test('Orca mode: in a session Orca started, a project whose bot coordinates shows no board and sends no notice', async ($, on) => {
+  const files: Record<string, string> = {
+    '/repo/.claude/kit.json': JSON.stringify({ lead: { coordinator: 'orca' } }),
+    '/repo/.kit/lead/board.md': 'NEEDS YOU: A1: which region?\nA1 | ship | login | DONE WHEN e2e | review | agent A1 | PR #3 | -',
+  }
+  const { clock } = world(on, files, [], undefined, undefined, { ORCA_AGENT_SESSION_ID: 'w1' })
+  const lines: (string | undefined)[] = []
+  on('ui.status', (_, e) => {
+    lines.push(e.text)
+    return { value: undefined }
+  })
+  const notices: string[] = []
+  on('ui.notify', (_, e: any) => {
+    notices.push(e.text)
+    return { value: { isSent: true, channel: 'terminal' } }
+  })
+  on('classic.StopFailure', () => ({}))
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  expect(lines.at(-1)).toBe('$1.50')
+  await ($ as any).classic.StopFailure({ error: 'authentication_failed' })
+  await clock.advance(120_000)
+  expect(notices).toEqual([])
+})
+
+test('lead.coordinator orca outside Orca (a terminal): the board and the notices as before', async ($, on) => {
+  const files: Record<string, string> = {
+    '/repo/.claude/kit.json': JSON.stringify({ lead: { coordinator: 'orca' } }),
+    '/repo/.kit/lead/board.md': 'A1 | ship | login | DONE WHEN e2e | review | agent A1 | PR #3 | -',
+  }
+  world(on, files)
+  const lines: (string | undefined)[] = []
+  on('ui.status', (_, e) => {
+    lines.push(e.text)
+    return { value: undefined }
+  })
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  expect(lines.at(-1)).toBe('$1.50 · ready 1: A1')
 })
 
 test('the board and overnight runs are read from .kit first, then .claude', async ($, on) => {

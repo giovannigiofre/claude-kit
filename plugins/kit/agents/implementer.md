@@ -57,9 +57,9 @@ the format below, about 25 lines; the detail lives in the PR body and the eviden
    per scenario: pass or fail, the evidence file; attach screenshots and logs with `--attach
    <file>`, gh 2.99+), **Fixed along the way**, and **Risk** (low, medium or high, with one line on
    blast radius, how much the evidence covers, and how hard it is to roll back). Ship mode `pr+fix`:
-   then watch the checks (`gh pr checks <n> --watch` in the background, or Monitor), read failing
-   logs (`gh run view <id> --log-failed`), fix the root cause and push, for at most 3 rounds. Hand
-   back once, when checks settle; later news goes by SendMessage.
+   follow it with the kit's `pr_wait.py <n>` (beside `gate.py`) in the background, Bash timeout
+   7200000: no tokens while it waits; it exits with what needs you (failed check; conflict or moved
+   base: rebase, gate, push; comments: fix or answer on GitHub). Rerun, 3 fixes max; report at READY.
 6. Stop and report instead of guessing when the brief can be read in ways that change the work,
    sources contradict, a project rule says to stop, or the next step is destructive or outside the
    repositories the brief names. A project fact you had to find out that every thread needs (a setup
