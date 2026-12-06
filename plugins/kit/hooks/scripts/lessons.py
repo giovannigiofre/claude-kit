@@ -1469,9 +1469,111 @@ def repair_recounts(dry_run=True):
     return lines
 
 
+STRICTER = {"promoted": 5, "active": 3, "candidate": 1, "merged": 0}  # retired: 4 by hand, else 2
+
+
+def strictness(r):
+    if r.get("status") == "retired":
+        return 4 if (r.get("retired") or {}).get("by") == "hand" else 2
+    return STRICTER.get(r.get("status"), 0)
+
+
+def orphans():
+    """[(orphan slug, live slug)]: a ledger whose repo was renamed (its main checkout now keys to
+    another slug), so no session reads or reviews it any more."""
+    out = []
+    for slug, entry in sorted(load_repos().items()):
+        main = entry.get("main")
+        if slug.startswith("_") or not main or not os.path.isdir(main) or not file_of(slug).exists():
+            continue
+        info = repo(main)
+        if info and info["slug"] != slug:
+            out.append((slug, info["slug"]))
+    return out
+
+
+def merge_ledger(old, new, dry_run=True):
+    """Fold ledger `old` into `new` by key, no duplicates: a key in both keeps the new id, sums
+    `seen`, `misses` and the deliveries, keeps the newest evidence and the stricter status (promoted,
+    retired by hand, active, retired, candidate). A key only in `old` gets a fresh id. Ids that
+    pointed into `old` (merged_into, machine lessons' `from`) follow. Each lesson is one undo group
+    in `new` (undo of an added one removes it, of a merged one restores it as it was); then `old`'s events and deliveries join `new`'s and its files go (the backup keeps them)."""
+    olds = read_rows(file_of(old))
+    rows = read_rows(file_of(new))  # planned in memory, then written one lesson per undo group
+    lines, mapping, added, plan = [], {}, [], []
+    for r in sorted(olds, key=lambda r: r.get("status") == "merged"):  # merged ones last: their target maps first
+        hit = next((x for x in rows if x.get("key") == r.get("key")), None)
+        if hit:
+            mapping[r["id"]] = hit["id"]
+            for field in ("seen", "misses", "deliveries", "helpful", "harmful"):
+                if r.get(field) or hit.get(field):
+                    hit[field] = int(hit.get(field, 0)) + int(r.get(field, 0))
+            hit["evidence"] = sorted((hit.get("evidence") or []) + (r.get("evidence") or []),
+                                     key=lambda e: e.get("date", ""))[-MAX_EVIDENCE:]
+            for field in ("last", "last_delivered"):
+                if r.get(field) and str(r[field]) > str(hit.get(field) or ""):
+                    hit[field] = r[field]
+            for field in ("projects", "sources"):
+                for v in r.get(field) or []:
+                    if v not in hit.setdefault(field, []):
+                        hit[field].append(v)
+            if strictness(r) > strictness(hit):
+                for field in ("status", "retired", "promoted_to", "activated"):
+                    if field in r:
+                        hit[field] = r[field]
+                    else:
+                        hit.pop(field, None)
+            plan.append(hit)
+            lines.append(f"{'would merge' if dry_run else 'merged'} {old} {r['id']} into {hit['id']} (same key)")
+        else:
+            fresh = dict(r, id=next_id(rows, "L"))
+            fresh.setdefault("sources", []).append(f"renamed:{old}:{r['id']}")
+            mapping[r["id"]] = fresh["id"]
+            rows.append(fresh)
+            added.append(fresh)
+            plan.append(fresh)
+            lines.append(f"{'would add' if dry_run else 'added'} {old} {r['id']} as {fresh['id']}: {brief(r.get('text', ''))}")
+    for x in added:  # a lesson merged inside the old ledger points at its new id
+        if x.get("merged_into") in mapping:
+            x["merged_into"] = mapping[x["merged_into"]]
+    if dry_run:
+        return lines
+    for record in plan:  # one undo group each: `undo <id>` takes back that lesson's merge alone
+        with change(new) as state:
+            at = next((i for i, x in enumerate(state["rows"]) if x.get("id") == record["id"]), None)
+            if at is None:
+                state["rows"].append(record)
+            else:
+                state["rows"][at] = record
+    with change(MACHINE) as state:
+        for m in state["rows"]:
+            if any(str(f).startswith(old + ":") for f in m.get("from") or []):
+                moved = [f"{new}:{mapping.get(f.split(':', 1)[1], f.split(':', 1)[1])}" if str(f).startswith(old + ":")
+                         else f for f in m["from"]]
+                m["from"] = list(dict.fromkeys(moved))
+    for part in (".events", ".deliveries"):
+        extra = read_rows(file_of(old, part))
+        if extra:
+            with locked(new + part):
+                rows = read_rows(file_of(new, part)) + extra
+                rows.sort(key=lambda e: float(e.get("ts") or 0))
+                write_rows(file_of(new, part), rows[-(EVENTS_CAP if part == ".events" else DELIVERIES_CAP):])
+    for f in sorted(set(base().glob(f"{old}.*")) | set(base().glob(f".{old}.*"))):
+        with contextlib.suppress(OSError):
+            f.unlink()
+    with locked("_repos"):
+        repos = {k: v for k, v in load_repos().items() if k != old}
+        path = base() / "_repos.json"
+        tmp = path.with_name(".repos.json.tmp")
+        tmp.write_text(json.dumps(repos, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        os.replace(tmp, path)
+    lines.append(f"removed the ledger of {old} (merged into {new}; the backup keeps it)")
+    return lines
+
+
 def migrate(dry_run=True):
     """The one-time repair the owner runs after merging 2.3.0: back up the ledgers and the hand
-    notes, put the recounted lessons back, fold the hand notes into the ledgers, and move the notes
+    notes, put the recounted lessons back, merge a renamed repo's old ledger into its new one, fold the hand notes into the ledgers, and move the notes
     folder aside so nothing writes there again."""
     notes = Path(os.environ.get("KIT_LESSON_NOTES") or Path.home() / ".local" / "share" / "claude-kit" / "lessons")
     stamp = time.strftime("%Y%m%d-%H%M%S")
@@ -1484,6 +1586,8 @@ def migrate(dry_run=True):
             shutil.copytree(notes, notes.parent / f"{notes.name}.bak-{stamp}")
             lines.append(f"backed up {notes} to {notes.parent / (notes.name + '.bak-' + stamp)}")
     lines += repair_recounts(dry_run)
+    for old, new in orphans():  # a renamed repo's old ledger, which nothing reads any more
+        lines += merge_ledger(old, new, dry_run)
     if notes.is_dir():
         folded = fold_notes(notes, dry_run)
         lines += folded

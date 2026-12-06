@@ -307,6 +307,21 @@ def test_migrate():
         r = next(x for x in state["rows"] if x["key"] == "opt-in")
         r["seen"] = 1357
         r["evidence"] = [{"date": "2026-12-06", "src": "import", "ref": "verifier memory opt-in.md"}] * 20
+    old = "renamed-shop-ledger"  # the repo's ledger before its origin was renamed: nothing reads it now
+    lessons.register({"slug": old, "origin": "example.com/acme/old-shop", "main": str(REPO)})
+    shared = next(r for r in by_status(SLUG) if r.get("origin_src") == "correction")
+    lessons.observe(old, shared["key"], "preference", shared["text"], "user", activate_at=1,
+                    extra={"seen": 4, "evidence": [{"date": "2026-12-01", "src": "user", "ref": "old"}]})
+    lessons.observe(old, "only-old", "pitfall", "the old ledger's own lesson", "verifier-fail")  # a candidate
+    lessons.observe(old, "dup-old", "pitfall", "the same, said again", "verifier-fail",
+                    extra={"status": "merged", "merged_into": "L2"})
+    lessons.observe(old, "promo", "pitfall", "promoted from the old ledger", "user", activate_at=1,
+                    extra={"status": "promoted", "promoted_to": "M9"})
+    with lessons.change(lessons.MACHINE) as state:
+        state["rows"].append({"id": "M9", "key": "promo", "status": "active", "text": "promoted",
+                              "from": [f"{old}:L4", "other-ledger:L1"]})
+    seen_before = shared["seen"]
+    check("migrate: the renamed repo's ledger is found", lessons.orphans() == [(old, SLUG)], lessons.orphans())
     dry = lessons.migrate(dry_run=True)
     check("migrate: the dry run changes nothing", (notes / "shop.md").exists()
           and next(x for x in ledger(lessons.MACHINE) if x["key"] == "opt-in")["seen"] == 1357, dry)
@@ -319,6 +334,24 @@ def test_migrate():
     check("migrate: the hand notes are recipe lessons", len(recipes) == 2, recipes)
     check("migrate: the notes folder is gone, its backup beside it",
           not notes.exists() and list(TMP.glob("notes.bak-*")), lines)
+    merged = {r["key"]: r for r in ledger(SLUG)}
+    check("migrate: no duplicate keys after the merge", len(merged) == len(ledger(SLUG)))
+    check("migrate: a shared key sums seen and keeps the newest evidence",
+          merged[shared["key"]]["seen"] == seen_before + 4
+          and merged[shared["key"]]["evidence"][-1]["date"] >= "2026-12-01", merged[shared["key"]])
+    only = merged["only-old"]
+    check("migrate: a key only in the old ledger gets a new id and its provenance",
+          only["status"] == "candidate" and f"renamed:{old}:L2" in only.get("sources", []), only)
+    check("migrate: a lesson merged in the old ledger points at the new id", merged["dup-old"]["merged_into"] == only["id"],
+          merged["dup-old"])
+    m9 = next(r for r in ledger(lessons.MACHINE) if r["id"] == "M9")
+    check("migrate: machine lessons name the new ledger", m9["from"] == [f"{SLUG}:{merged['promo']['id']}", "other-ledger:L1"],
+          m9)
+    check("migrate: the old ledger and its entry are gone",
+          not lessons.file_of(old).exists() and old not in lessons.load_repos())
+    check("migrate: the backup keeps the old ledger", (backups[0] / f"{old}.jsonl").exists())
+    check("migrate: undo takes back one merged lesson alone", lessons.undo(SLUG, only["id"]) == [only["id"]]
+          and only["id"] not in {r["id"] for r in ledger(SLUG)} and "promo" in {r["key"] for r in ledger(SLUG)})
     again = lessons.fold_notes(next(TMP.glob("notes.bak-*")), dry_run=False)
     check("migrate: folding twice adds nothing", again == [], again)
 

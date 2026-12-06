@@ -787,7 +787,11 @@ the project, the machine's for what held in 2+ repos. The hand notes once kept i
 `~/.local/share/claude-kit/lessons/<project>.md` are folded into the repo ledgers as recipe lessons
 by `lessons.py migrate` (kit 2.3.0, run once by the owner: it backs the ledgers and the notes up
 first, puts back lessons an import had counted again at every start, M1 at 1,357, and removes the
-notes folder); nothing writes there any more.
+notes folder); nothing writes there any more. The same command merges a renamed repo's old ledger
+(its main checkout now keys to another slug, so nothing read it) into the new one by key: a key in
+both keeps the new id, sums `seen`, keeps the newest evidence and the stricter status (promoted,
+retired by hand, active, retired, candidate); a key only in the old one gets a new id; machine
+lessons' `from` follows; each lesson is its own undo; then the old files go (the backup keeps them).
 
 A repo is its normalized git origin, so every checkout and worktree of it shares one ledger (the
 slug is the auto mode one). Only kit code writes there; nothing in a repo can plant a lesson.
