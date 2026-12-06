@@ -7,7 +7,7 @@ hooks, so here the kit is already the orchestrator: nothing in `plugins/` change
 |---|---|
 | `lead` | `kit:lead`, in any chat in a kit project's main workspace |
 | `engineer`, `reviewer` | `kit:implementer`, `kit:verifier` |
-| `researcher`, `designer`, `seo`, `seo-growth` | the agent files in `agents/`, in `~/.claude/agents/` |
+| `researcher`, `designer`, `seo`, `seo-growth` | the agent files in `agents/`, in `~/.claude/agents/`; seo-growth's scripts in `seo-growth/` |
 | Studio and lead's three skills | the folder project `~/Documents/studio`, skills in its `.claude/skills/`; a bot named Studio with the same rules (`studio/SOUL.md`) is the phone entry point |
 | routines, inbox | Orca automations; the run's last message is the notification |
 | `~/.omnigent/seo-growth`, `lessons` | `~/.local/share/claude-kit/` (copied once) |
@@ -22,12 +22,13 @@ Add a project: `orca repo add --path <path>`. Routines (the prompts are in `rout
 orca automations create --name "Controllo settimanale <repo>" --provider claude --workspace path:<path> \
   --trigger "0 8 * * 1" --timezone Europe/Rome --prompt "$(cat orca/routines/weekly-check.md)" \
   --precheck "$HOME/.local/share/claude-kit/bin/weekly_precheck.sh <path>"
-# seo-growth, a new worktree per run from origin/main (@SITE@ replaced)
+# seo-growth, weekly, a new worktree per run from origin/main (@SITE@ replaced); see seo-growth/README.md
 orca automations create --name "seo-growth <site>" --provider claude --repo path:<path> \
-  --base-branch origin/main --setup skip --trigger "17 6 */2 * *" --timezone Europe/Rome \
+  --base-branch origin/main --setup skip --trigger "17 6 * * 1" --timezone Europe/Rome \
   --prompt "$(sed 's/@SITE@/<site>/g' orca/routines/seo-growth.md)" \
-  --precheck "$HOME/.local/share/claude-kit/bin/seo_growth_tidy.sh <path>"
-# (the precheck removes earlier runs' worktrees that opened no PR, then always lets the run go)
+  --precheck "$HOME/.local/share/claude-kit/bin/seo_growth_precheck.sh <path> <site>" --precheck-timeout 300
+# (the precheck tidies old run worktrees, pulls and scores with no model, and skips the week when
+# nothing clears the floor; its lines stay in the run history)
 ```
 
 Studio's look-around may only run plain read-only commands; `install.sh` writes

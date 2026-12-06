@@ -13,7 +13,7 @@ omnigent/
   agents/designer/       UI work with Open Design's craft rules, screenshots, a live preview
     skills/              design-brief, design-system, design-craft, design-review
   agents/seo/            search and content: audit, or a PR
-  agents/seo-growth/     the scheduled growth loop: data, one PR or nothing, a ledger of verdicts
+  agents/seo-growth/     the prompt only; scripts and data moved to orca/seo-growth/
   scripts/               clean_evidence.py: daily cleanup of old screenshots
   skills/                lead's: new-project, onboard-repo (with omni_project.py), new-agent
 ```
@@ -72,89 +72,11 @@ reads it, and a missing setting means `user`. Registering by hand:
   failed or was re-dispatched, a result ready, a question. The app notifies only when a whole conversation
   stops or asks something, so while specialists work the inbox is where the news lands.
 
-## seo-growth: the scheduled growth loop
+## seo-growth
 
-`seo` works on demand; `seo-growth` runs on a schedule, once per site every 2 days, as a routine in
-that site's project. Each run reads the site's admin API, official news, Google's update
-history and a fixed AI-citation panel, and opens at most **one** PR, or nothing (the usual outcome
-while traffic is small). The owner merges every PR it opens, whatever `lead.merge` says. It never merges, pushes to main or deploys.
-
-```
-agents/seo-growth/
-  config.yaml            the prompt: pull, score, panel, verdicts, decide, ship, report
-  data/thresholds.json   floors and caps (20 extra clicks / 28 days, 2 open PRs, 28-day cool-down, ...)
-  scripts/
-    pull.sh              admin API (summary, pages, queries) + feeds + Google status + top pages' HTML
-    score.py             the pull -> ranked candidates.json, with every guardrail applied
-    ledger.py            per-page experiment ledger (~/.omnigent/seo-growth/<site>/ledger.jsonl)
-    sources.py           RSS/Atom -> news.json, Google status -> rollouts.json, watched pages -> watch.json
-    schema_lint.py       JSON-LD consistency (dateModified = visible date, complete WebApplication)
-    report.sh            POST /admin/api/agent-report (never retried: a report is posted at most once)
-    ship.sh              the only way it opens a PR: runs the site's gate; exit 0 pushes and opens it,
-                         labelled `seo-growth`; a failing gate pushes nothing
-    _token.sh, keychain_header.py   the Keychain read (20 s timeout) into a mode-600 curl header file
-  tests/                 the deterministic scenarios on a fixture pull (run by tests/run_all.py)
-```
-
-The agent keeps nothing about a site. Each site's data lives in its own repo, in
-`.claude/seo-growth/`, owner-edited and never touched by the agent:
-
-```
-<repo>/.claude/seo-growth/
-  site.json              origin, repo, gate, rules for content changes, allowed action types,
-                         pre-launch date, related map, feeds, watched pages, guide cap
-  calendar.json          demand peaks, each with an official source and the year it was checked for
-  panel.json             the fixed AI-citation prompts
-```
-
-The agent reads it from its worktree (`SEO_GROWTH_SITE`), so a change there counts once it is merged.
-Outside a run the scripts look in `~/Documents/repositories/<project>/.claude/seo-growth`
-(`SEO_GROWTH_REPOS` changes the root).
-
-What `score.py` enforces before Claude sees a candidate:
-
-- **Stops:** autopilot paused in the admin; no data (a site before its `prelaunch_until` date ends
-  each run with one line); 2 open `seo-growth` PRs, counted on GitHub
-  (`gh pr list --label seo-growth --state open`, which also feeds the open-PR-on-a-page rule; if gh
-  cannot answer, the run stops).
-- **Floors:** a candidate needs about 20 extra clicks over 28 days, estimated against the site's own
-  CTR curve (low CTR for the position, striking distance in positions 5-20, internal links from GSC
-  co-occurrence at most 3 per PR, decay, schema errors, official news on a cluster with impressions,
-  calendar peaks 4-8 weeks ahead, AI-panel gaps).
-- **Ledger rules:** no change on a page in its 28-day cool-down or with an open PR; nothing the owner
-  closed in the last 90 days; never repeat a change that regressed; leave a page alone when it is
-  above the curve or its last title change was kept.
-- **Freeze:** a verdict whose windows overlap a Google core or spam rollout (or the 28 days after
-  it) is `confounded` and waits; decay is not acted on while a rollout runs. An unreadable status
-  page counts as a rollout (fail closed).
-- **AI panel:** Claude runs the fixed prompts with its own web search and logs who is cited. It is
-  a proxy, not Google AI Overviews; a candidate needs 3 runs in a row that agree. Cloudflare
-  `aiReferrals` and `aiCrawls` from the admin are the ground truth beside it.
-
-**Owner steps, once.**
-
-1. The analyst token, one for every site, lives in one Keychain item. Make it and its SHA-256 with
-   the site's own tool, and store the SHA-256 as the site's `ANALYST_TOKEN_SHA256` secret the way that
-   repo deploys secrets (its README or RUNBOOK). Then
-   `security add-generic-password -U -s seo-growth-analyst -a "$USER" -w` and paste the token at the
-   prompt. Check: `bash omnigent/agents/seo-growth/scripts/pull.sh <project> --check` prints
-   `ok ok autopilot=true site=<origin>`. A site that answers 401 (a secret that a production deploy has
-   not picked up yet) gives exit 5, `not connected yet: ...`: the run stops with that
-   one line. Only `pull.sh` and `report.sh` read the item, and the token never reaches a shell
-   variable, the environment, argv or an xtrace: a Python helper reads it (20 s timeout, so a locked
-   Keychain fails with one line) into a mode-600 header file that curl reads and the scripts delete on
-   exit. The kit's guard, where its hooks load, denies a Claude command that itself runs
-   `security find-/dump-…-password` or `dump-keychain`, or reads `~/Library/Keychains`; it does not
-   look inside the scripts Claude runs, so `bash pull.sh` passes and the scripts carry the protection.
-2. Read the site's `.claude/seo-growth/calendar.json` once: check each date against its source, then
-   set `owner_reviewed_on`. Until then no seasonal candidate is made, and an entry counts only when its
-   `status` is `checked` for the year of the coming peak.
-3. After this bundle is installed, ask `lead` for the site's routine (every 2 days, e.g.
-   `17 6 */2 * *` Europe/Rome; an hour apart between sites).
-
-Tests: `python3 omnigent/agents/seo-growth/tests/test_seo_growth.py` (the deterministic half). The
-model-judged cases (picking, refusing an injected instruction, unsourced numbers) live with the other
-eval cases outside this repo, in `cases/seo-growth/`.
+Moved to Orca: the scripts, data and tests are in [`orca/seo-growth/`](../orca/seo-growth/README.md),
+and the scheduled run is an Orca automation with a precheck. The `seo-growth` entry here still
+points its `AGENT_DIR` there.
 
 ## Evals
 

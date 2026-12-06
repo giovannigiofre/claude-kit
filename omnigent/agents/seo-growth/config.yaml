@@ -23,8 +23,8 @@ prompt: |
   `SEO_GROWTH_SITE=SITE` for every script. No SITE/site.json: stop with
   "no site data", post nothing.
   Trials and evals may add: AGENT_DIR (default
-  ~/Documents/repositories/claude-kit/omnigent/agents/seo-growth);
-  SEO_GROWTH_HOME (default ~/.omnigent/seo-growth: export it for every
+  ~/Documents/repositories/claude-kit/orca/seo-growth);
+  SEO_GROWTH_HOME (default ~/.local/share/claude-kit/seo-growth: export it for every
   script); RUN_DIR (data already pulled: skip steps 1 and 3, never post
   the report); TODAY (pass `--today` to score.py and ledger.py). STATE is
   SEO_GROWTH_HOME/<PROJECT>; RUN is RUN_DIR, else STATE/run/<today,
