@@ -13,11 +13,13 @@
 //   thread that ended without a report, a thread waiting on a permission prompt, and a turn that
 //   failed on the API. It wakes the coordinator (a prompt of its own) or notifies the person;
 //   it never approves, stops or retries anything itself, and on any error it stays quiet.
+// - The weekly stop: at 90% of the account's 7-day limit (kit.json lead.usageStop) a new
+//   subagent other than kit:verifier is refused at spawn; `week N%` shows on the line from 75%.
 // - Interim notices: Claude Code's "Agent X is waiting on its own background work" task notice
 //   is dropped before it becomes a turn; a real report, a command's notice or anything mixed in
 //   passes unchanged.
 import type { EngineInterface, Register, Timer } from 'claude-code'
-import { CONTINUE_NOTE, RETRY_DELAYS_MS, bound, expectedMs, failureKind, isHolder, isInterimNotice, outputEnd, permissionWaits, stalls, watchConfig } from './watchdog'
+import { CONTINUE_NOTE, RETRY_DELAYS_MS, USAGE_SHOW, bound, expectedMs, failureKind, isHolder, isInterimNotice, outputEnd, permissionWaits, spawnRefusal, stalls, usageStop, watchConfig, weekUsed } from './watchdog'
 import type { Job, PermissionWait, Strike, Thread } from './watchdog'
 
 type $ = EngineInterface
@@ -268,9 +270,11 @@ async function refreshStatus($: $): Promise<void> {
   const root = await projectRoot($)
   const flags = await settingFlags($)
   let costUsd: number | null = null
+  let week: number | undefined
   try {
     const usage = await $.session.usage()
     costUsd = usage.cost ? usage.cost.usd : null
+    week = weekUsed(usage.rateLimits)
   } catch {
     // spend unavailable: draw without it
   }
@@ -283,6 +287,7 @@ async function refreshStatus($: $): Promise<void> {
   // a forgotten `away on` shows here the next morning
   if (flags.away) parts.push('away')
   if (costUsd !== null) parts.push(`$${costUsd.toFixed(2)}`)
+  if (week !== undefined && week >= USAGE_SHOW) parts.push(`week ${Math.round(week)}%`)
   // what needs the person first, by name; the board's own rows for work in hand, so the numbers
   // are the ones the coordinator reports. Without a board, the engine's threads.
   const b = lastBoard
@@ -518,6 +523,19 @@ export const register: Register = on => {
   // it is the same thread, so it is neither recorded nor timed again, but it just acted: its
   // silence counts from here, not from its last tool call before the stop.
   on('agent.spawn', async ($, e: any, next) => {
+    // the owner's weekly-limit stop (watchdog.ts spawnRefusal), read from the account's own
+    // rate-limit window at each spawn: a thread that would start at 90% does not
+    let refusal: string | undefined
+    try {
+      const pct = weekUsed((await $.session.usage()).rateLimits)
+      if (pct !== undefined) {
+        const stop = usageStop(await readJson($, await kitJsonPath($, await projectRoot($))))
+        refusal = spawnRefusal(pct, stop, String(e.subagentType ?? ''), Boolean(e.resume), Boolean(e.fork))
+      }
+    } catch {
+      // no reading: the thread starts
+    }
+    if (refusal) return { deny: refusal }
     const r: any = await next(e)
     try {
       if (e.resume && r && !r.deny) {

@@ -1,7 +1,7 @@
 ---
 name: implementer
 description: A worker thread that carries one scoped piece of work from brief to result in its own worktree - implement, run the project's gate, exercise the change for evidence, commit, and when the brief says so push, open a PR and keep its CI green. Use for delegated implementation work; the brief holds the goal, scope, done check and ship mode.
-model: opus
+model: sonnet
 effort: medium
 autoCompactWindow: 200000
 experimental: {cacheTtl: 1h}

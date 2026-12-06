@@ -502,6 +502,9 @@ def costs(lines):
                 pass
     total["minutes"] = round(total["minutes"], 1)
     total["threads"] = len(latest)
+    usd = [float(f["usd"]) for f in latest.values() if re.fullmatch(r"\d+(?:\.\d+)?", f.get("usd", ""))]
+    if usd:  # list-price dollars of the threads whose line has them (models.py)
+        total["usd"] = round(sum(usd), 2)
     return total
 
 
@@ -752,7 +755,7 @@ def print_status(snap):
     for r in rows:
         cost = r["cost"]
         spent = (f"out={cost['out']} in={cost['in'] + cost['cache_read'] + cost['cache_write']} {cost['minutes']}m"
-                 if cost else "-")
+                 + (f" ${cost['usd']:.2f}" if "usd" in cost else "") if cost else "-")
         age = f"{r['age_minutes']}m ago" if r["age_minutes"] is not None else "?"
         where = " ".join(x for x in (r["branch"], r["pr"]) if x) or "-"
         state = ((r["status"] or "?") + (" stale (merged)" if r.get("stale_merged") else "")
