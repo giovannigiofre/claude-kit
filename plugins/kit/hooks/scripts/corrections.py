@@ -50,8 +50,12 @@ CORRECTION = re.compile(
     r"(account|profilo|repo|branch|file|progetto|modello|cartella) sbagliat[oa]|perch[eé] hai\b|rifai perch[eé]|"
     r"i told you|i already said|that'?s wrong|not what i asked|you keep (doing|making|forgetting|ignoring|using)|"
     r"stop doing|why did you)", re.I)
-AUTOMATION = re.compile(r"^\s*(ROUTINE:|GOAL:|ITEM:)")
-NOISE = re.compile(r"^\s*(<|The kit plugin sent a message|This session is being continued|ROUTINE:|GOAL:|ITEM:|"
+# Orca's own runs in a bot's folder: its automations, the chat-title run (it quotes the owner's first
+# request, which the chat itself already counts) and the look-around run
+AUTOMATION = re.compile(r"^\s*(ROUTINE:|GOAL:|ITEM:|Name this chat|Look around:)")
+# not typed by the owner: Orca's mail between agents ("──── From: ...") and its bracketed notes
+# ("[Orca: ...]", "[Your SOUL.md ...]"), which can carry worker, web or MCP text
+NOISE = re.compile(r"^\s*(<|─|\[|The kit plugin sent a message|This session is being continued|ROUTINE:|GOAL:|ITEM:|"
                    r"\[Image|You are working inside Orca|Background \(from)")
 SENTENCE = re.compile(r"[^.!?\n]*(?:[.!?]+|\n|$)")
 
@@ -78,7 +82,7 @@ def owner_turns(path):
                     continue
                 if not turns and ("dispatched worker" in content or AUTOMATION.match(content)):
                     return []  # an Orca worker or an automation run: no owner typed here
-                turns.append(content)
+                turns.append(re.split(r"\n\s*(?:─|\[Orca)", content)[0])  # mail or a note appended to a turn is not the owner's
     except OSError:
         return []
     return [t for t in turns if not NOISE.match(t)]

@@ -259,7 +259,11 @@ PROJECT_HINT = re.compile(r"`|\S+/\S+|\b\S+\.(py|ts|tsx|js|md|json|sql|sh|toml|y
 def owner_scope(text):
     """True when an owner's sentence holds across projects (how to answer, notify, ask, spend),
     False when it names this project, a file or a path."""
-    return bool(OWNER_HINT.search(text or "")) and not PROJECT_HINT.search(text or "")
+    if not OWNER_HINT.search(text or "") or PROJECT_HINT.search(text or ""):
+        return False
+    names = {Path(e.get("main") or "").name.lower() for e in load_repos().values() if e.get("main")}
+    words = set(re.findall(r"[\w-]+", (text or "").lower()))
+    return not (names & words)  # a sentence that names a project is about that project
 
 
 def ledger_of(lesson_id, slug):
@@ -485,6 +489,7 @@ def observe(slug, key, kind, text, src, ref="", agents=AGENTS, projects=(), acti
             if active:
                 record["activated"] = today()
             record.update(extra or {})
+            set_triggers(record)  # relevance from the start, from the paths and words its text names
             rows.append(record)
             return record["id"]
     m = next((r for r in read_rows(file_of(MACHINE)) if r.get("id") == promoted_to), None)
@@ -563,7 +568,7 @@ def index_entries(index):
     return out
 
 
-def harvest(cwd):
+def harvest(cwd, mark_only=False):
     """Import new entries of the verifier's memory index and the user's feedback memories into
     the ledger (idempotent: an entry already imported is never imported again, even when retired;
     the lesson's `sources` mark it imported). A verifier pitfall about the kit itself (its file
@@ -583,7 +588,8 @@ def harvest(cwd):
         (kitlib.config_dir() / "projects" / cc_slug(main) / "memory", "memory",
          lambda name: name.startswith("feedback_")),
     ]
-    scan_reverts(info)
+    if not mark_only:
+        scan_reverts(info)
     added = []
     for folder, src, wanted in sources:
         entries = [(n, d) for n, d in index_entries(folder / "MEMORY.md") if wanted(n)]
@@ -600,6 +606,11 @@ def harvest(cwd):
             if src == "verifier" and kit_info and about_kit(body, kit_info["name"]):
                 target = kit_info
                 register(kit_info)
+            if mark_only:  # the migration: remember what is already in, count nothing
+                key = re.sub(r"\.md$", "", name.split("_", 1)[-1])
+                if any(r.get("key") == key for r in read_rows(file_of(target["slug"]))):
+                    mark_source(target["slug"], None, key, f"{src}:{info['slug']}:{name}")
+                continue
             lesson_id = import_one(target, f"{src}:{info['slug']}:{name}", name, desc, path, body, fallback, src)
             if lesson_id:
                 added.append((target["slug"], lesson_id))
@@ -669,14 +680,46 @@ def rank(record):
 PATHLIKE = re.compile(r"(?<![\w/.-])((?:[\w.-]+/)+[\w.*-]+|[\w-]+\.(?:py|ts|tsx|js|jsx|md|json|sql|sh|toml|ya?ml|css|html|swift|go|rs))\b")
 
 
+ROUTE = re.compile(r"(?<![\w.~/-])(/[a-z][\w-]{2,}(?:/[\w-]+)*)/?(?![\w/.])")
+CODEWORD = re.compile(r"`([^`\s]{3,40})`|\b([a-z]+[A-Z]\w{2,}|[a-z]+_[a-z0-9_]{2,}|[A-Z][A-Z0-9_]{3,})\b")
+NOT_TOPIC = {"TODO", "NOTE", "FAIL", "PASS", "HTTP", "JSON", "HTML", "WARN", "INFO"}
+
+
+def derive_triggers(text):
+    """(paths, topics) a lesson's own text names: file paths, site routes ("/admin"), and code words
+    (backticked, camelCase, snake_case, CONSTANTS), so relevance does not wait for a hand tag."""
+    text = str(text or "")
+    paths = [m.group(1) for m in PATHLIKE.finditer(text.replace("`", " "))
+             if "." in m.group(1) or m.group(1).count("/") >= 2]  # "and/or" names no path
+    paths += [m.group(1) for m in ROUTE.finditer(text) if m.group(1) not in paths]
+    topics = []
+    for m in CODEWORD.finditer(text):
+        word = (m.group(1) or m.group(2)).strip()
+        if word in NOT_TOPIC or "/" in word or word.lower() in topics:
+            continue
+        topics.append(word.lower())
+    return list(dict.fromkeys(paths))[:6], topics[:6]
+
+
+def set_triggers(record):
+    """Fill a lesson's paths and topics from its text when it has neither (capture, distiller)."""
+    if record.get("paths") or record.get("topics"):
+        return False
+    paths, topics = derive_triggers(record.get("text"))
+    if paths:
+        record["paths"] = paths
+    if topics:
+        record["topics"] = topics
+    return bool(paths or topics)
+
+
 def triggers(record):
     """(path globs, topic words) that make a lesson relevant: its own `paths` and `topics` (set by
     hand with `tag`, or by the distiller), else the paths its text names."""
     paths = [str(p) for p in record.get("paths") or [] if p]
     topics = [str(t).lower() for t in record.get("topics") or [] if t]
     if not paths and not topics:
-        paths = [m.group(1) for m in PATHLIKE.finditer(str(record.get("text") or "").replace("`", " "))
-                 if "." in m.group(1) or m.group(1).count("/") >= 2]  # "and/or" names no path
+        paths, topics = derive_triggers(record.get("text"))
     return paths, topics
 
 
@@ -802,19 +845,26 @@ def in_control(unit):
     return bool(unit) and n > 0 and int(hashlib.sha1(str(unit).encode()).hexdigest()[:8], 16) % n == 0
 
 
+def control_thread(agent, thread, scope=""):
+    """An implementer thread in the control group: it gets no lesson at all (the caller must not
+    fall back to the memory indexes either)."""
+    return bool(thread) and agent == "implementer" and in_control(scope or thread)
+
+
 def deliver(cwd, agent, limit, thread="", context=None, scope="", info=None):
     """The text for `agent`: the owner's preferences (lead and implementer, within OWNER_CHARS),
     then this repo's active lessons, relevant ones to `context` first ("" when there is nothing).
     The shown lessons are stamped as delivered (a later repeat of one is a miss). With `thread`
     (the subagent's agent_id) the delivery is recorded with its `scope` (the branch the brief
     names), so the thread's verdict can score it (`credit`) and `control` can compare; an
-    implementer thread in the control group (`in_control`) gets the owner's lines only."""
+    implementer thread in the control group (`control_thread`) gets nothing."""
     info = info or repo(cwd)
-    owner_text, owner_ids = render_owner(agent, min(OWNER_CHARS, limit)) if agent != "verifier" else ("", [])
+    control = control_thread(agent, thread, scope)
+    owner_text, owner_ids = render_owner(agent, min(OWNER_CHARS, limit)) \
+        if agent != "verifier" and not control else ("", [])
     mark_delivered(OWNER, owner_ids)
     if not info:
         return owner_text
-    control = bool(thread) and agent == "implementer" and in_control(scope or thread)
     room = limit - (len(owner_text) + 1 if owner_text else 0)
     records = [] if control else candidates(info, agent, context)
     text, shown = render(records, room) if room > 0 else ("", [])
@@ -1577,6 +1627,8 @@ def migrate(dry_run=True):
     folder aside so nothing writes there again."""
     notes = Path(os.environ.get("KIT_LESSON_NOTES") or Path.home() / ".local" / "share" / "claude-kit" / "lessons")
     stamp = time.strftime("%Y%m%d-%H%M%S")
+    while (base().parent / f"{base().name}.bak-{stamp}").exists():  # a second run in the same second
+        stamp += "x"
     lines = []
     if not dry_run:
         backup = base().parent / f"{base().name}.bak-{stamp}"
@@ -1588,6 +1640,15 @@ def migrate(dry_run=True):
     lines += repair_recounts(dry_run)
     for old, new in orphans():  # a renamed repo's old ledger, which nothing reads any more
         lines += merge_ledger(old, new, dry_run)
+    if not dry_run:
+        for main in repos_with_ledgers():  # memories already imported are marked, so no start counts them again
+            with contextlib.suppress(Exception):
+                harvest(main, mark_only=True)
+        for slug in ledgers():  # relevance for the lessons written before 2.3.0
+            with change(slug, log=False) as state:
+                n = sum(1 for r in state["rows"] if r.get("status") in ("active", "candidate") and set_triggers(r))
+            if n:
+                lines.append(f"set paths or topics on {n} lessons of {name_of(slug) or slug}")
     if notes.is_dir():
         folded = fold_notes(notes, dry_run)
         lines += folded

@@ -314,11 +314,13 @@ def main():
                 # its brief and the files touched put the lessons that match them first
                 brief = brief_of(data)
                 context = ledger.context_of(brief, ledger.touched_files(cwd))
-                text = ledger.deliver(cwd, agent, budget, thread=str(data.get("agent_id") or ""),
-                                      context=context, scope=scope_of(brief))
+                thread, scope = str(data.get("agent_id") or ""), scope_of(brief)
+                control = ledger.control_thread(agent, thread, scope)  # gets no lesson at all, no fallback
+                text = ledger.deliver(cwd, agent, budget, thread=thread, context=context, scope=scope)
             except Exception:
-                text = ""
-            text = text or compose_within(lessons(cwd, kitlib.config_dir(), agent), budget)
+                text, control = "", False
+            if not control:
+                text = text or compose_within(lessons(cwd, kitlib.config_dir(), agent), budget)
             # name the repo: a thread sent to another repo must know these lessons are not about it
             text = text.replace("past sessions in this repo", f"past sessions in {enabled(cwd)}", 1)
             text = "\n".join(t for t in (gate, text) if t)

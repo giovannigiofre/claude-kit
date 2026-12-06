@@ -805,7 +805,9 @@ once each; one news line at the next start says what was noted and how to undo i
 sessions count, and so do Orca chats: Orca starts every session with `CLAUDE_CODE_ENTRYPOINT=orca`
 and `CLAUDE_CODE_SESSION_ATTENDED=0`, the owner's own chats with a bot included, so an Orca session
 counts its owner-typed turns, while a dispatched worker (its first turn is the worker preamble) and
-an automation run (its first turn starts `ROUTINE:`, `GOAL:` or `ITEM:`) have none; `claude -p` and
+Orca's own runs (a first turn that starts `ROUTINE:`, `GOAL:`, `ITEM:`, `Name this chat` or `Look
+around:`) have none. Mail between agents (`──── From: ...`) and Orca's bracketed notes (`[Orca: ...]`)
+are never the owner's words, even inside a turn: they can carry worker, web or MCP text; `claude -p` and
 overnight runs stay skipped. Each correction is scoped: one about how to answer, notify, ask or
 spend, or that says "in ogni progetto" and names no file or path, goes to the owner's ledger; the
 rest to the repo's. In a bot's chat (its folder is `~/.orca/bots/<name>`, not a repo) a project
@@ -839,7 +841,8 @@ lessons after the gate lines. The owner's preferences come first (up to 400 char
 the verifier); then the lessons relevant to the work: a lesson's `paths` (globs) match a file the
 checkout changed or the brief names, or one of its `topics` is a word of the brief (the thread's
 brief is the prompt of the Agent call in the parent's transcript). A lesson with neither is matched
-on the paths its own text names; `lessons.py tag <id> --paths 'db/migrations/*' --topics stripe`
+on the paths, site routes (`/admin`) and code words its own text names, set when it is captured
+and by the distiller for older ones (`lessons.py migrate` sets them once); `lessons.py tag <id> --paths 'db/migrations/*' --topics stripe`
 sets them by hand. The rest fill what is left: lessons seen in the last 30 days, then the most
 repeated and newest (being delivered does not count as being seen); about 600 tokens for a thread,
 400 for the session, the budgets unchanged. Each header asks the agent to check a lesson still
@@ -854,8 +857,8 @@ evidence, once per line. Orca owns `SOUL.md` and `MEMORY.md`: the kit never writ
 paragraph a bot needs is in `orca/project-bot.md` for the owner to paste.
 
 **Control group**: one implementer thread in 5 (`KIT_LESSONS_CONTROL_EVERY`, 0 turns it off; the
-unit is the branch the brief names, else the thread) gets the owner's preferences but no repo or
-machine lessons. The verifier always gets its own, so the measure stays the same. `lessons.py
+unit is the branch the brief names, else the thread) gets no lesson at all: no owner line, no repo
+or machine lesson, and not the memory indexes the hook falls back to otherwise. The verifier always gets its own, so the measure stays the same. `lessons.py
 control` compares the two groups: the share of branches whose first verdict was FAIL, and the
 verifier problems per thread that repeat a known lesson; it says when either group has fewer than
 10 verdicts.

@@ -18,6 +18,7 @@ Deterministic, no tokens:
             proposal for a deterministic check (a test, a lint rule, a kit.json check or guard
             entry): telling threads did not work. It is written to the ledger and announced;
             nothing is applied;
+  - triggers a live lesson without paths or topics gets them from its text (lessons.derive_triggers);
   - cap     past lessons.ACTIVE_CAP active lessons in a repo (OWNER_CAP for the owner's), the
             lowest ranked retire (seen again, one comes back), so delivery stays a short list;
   - promote lessons active in 2 repos to the machine ledger and mark kit candidates (promote.py).
@@ -210,6 +211,13 @@ def harden_pass(slug):
                 f"Not applied; say if you want it · {UNDO.format(r['id'])}")
     return each(slug, lambda r: r.get("status") == "active" and not r.get("proposal") and not r.get("kept")
                 and int(r.get("misses", 0)) >= MISSES_TO_HARDEN, act)
+
+
+def trigger_pass(slug):
+    """Live lessons with no paths or topics get them from their text (lessons.set_triggers), so
+    delivery can put them first when a brief or a touched file matches. No news: nothing to undo."""
+    with lessons.change(slug, log=False) as state:
+        return sum(1 for r in live(state["rows"]) if lessons.set_triggers(r))
 
 
 def cap_pass(slug, cap=None):
@@ -472,6 +480,8 @@ def distill(cwd, model=True):
     lines += retire_pass(lessons.MACHINE) + harden_pass(lessons.MACHINE) + promote.scan(info if model else None)
     lines += merge_pass(lessons.OWNER) + retire_pass(lessons.OWNER)
     lines += cap_pass(slug) + cap_pass(lessons.MACHINE) + cap_pass(lessons.OWNER)
+    for ledger in (slug, lessons.MACHINE, lessons.OWNER):
+        trigger_pass(ledger)
     status = "model pass not asked for"
     if model:
         more, status = model_pass(info)
