@@ -15,8 +15,11 @@ Deterministic, no tokens:
             automatic pitfalls and gate lessons not seen for STALE_DAYS, candidates seen once and
             not again within CANDIDATE_DAYS;
   - harden  a lesson that came back MISSES_TO_HARDEN times after threads were told gets a
-            proposal for a mechanical home (a check, a test, a CLAUDE.md line). It is written to
-            the ledger and announced; nothing is applied;
+            proposal for a deterministic check (a test, a lint rule, a kit.json check or guard
+            entry): telling threads did not work. It is written to the ledger and announced;
+            nothing is applied;
+  - cap     past lessons.ACTIVE_CAP active lessons in a repo (OWNER_CAP for the owner's), the
+            lowest ranked retire (seen again, one comes back), so delivery stays a short list;
   - promote lessons active in 2 repos to the machine ledger and mark kit candidates (promote.py).
 Optional model pass (generalise wording, merges the word test missed, retire a contradicted
 lesson): `claude -p --model haiku` with no tools, no hooks, no plugins, MODEL_BUDGET_USD per run,
@@ -46,7 +49,7 @@ STALE_DAYS = 60
 CANDIDATE_DAYS = 30
 STALE_ASK_DAYS = 30
 SIMILAR = 0.6
-MISSES_TO_HARDEN = 2
+MISSES_TO_HARDEN = 3  # repeated this often after threads were told: a deterministic check, not more text
 EVENTS_TO_RUN = 5
 MODEL = "haiku"
 MODEL_BUDGET_USD = 0.05
@@ -203,10 +206,26 @@ def harden_pass(slug):
     def act(r):
         r["proposal"] = {"date": lessons.today(), "home": home_for(r), "state": "proposed"}
         return (f"proposal for {r['id']}: it came back {r['misses']} times after threads were told "
-                f"({lessons.brief(r['text'])}); make it {r['proposal']['home']}. Not applied; say if you "
-                f"want it · {UNDO.format(r['id'])}")
+                f"({lessons.brief(r['text'])}); make it a deterministic check: {r['proposal']['home']}. "
+                f"Not applied; say if you want it · {UNDO.format(r['id'])}")
     return each(slug, lambda r: r.get("status") == "active" and not r.get("proposal") and not r.get("kept")
                 and int(r.get("misses", 0)) >= MISSES_TO_HARDEN, act)
+
+
+def cap_pass(slug, cap=None):
+    """Past `cap` active lessons, the lowest ranked (lessons.rank: not seen lately, least repeated,
+    oldest) retire in one undo group; one the user brought back (`kept`) stays and counts."""
+    cap = cap if cap is not None else lessons.OWNER_CAP if slug == lessons.OWNER else lessons.ACTIVE_CAP
+    out = []
+    with lessons.change(slug) as state:
+        active = [r for r in state["rows"] if r.get("status") == "active"]
+        over = len(active) - cap
+        for r in sorted([r for r in active if not r.get("kept")], key=lessons.rank)[:max(0, over)]:
+            r["status"], r["retired"] = "retired", {"date": lessons.today(), "why": f"over the cap of {cap}"}
+            line = f"retired {r['id']} (over the cap of {cap} active lessons): {lessons.brief(r['text'])} · {UNDO.format(r['id'])}"
+            state["news"].append(line)
+            out.append(line)
+    return out
 
 
 def confirm(slug, keys):
@@ -451,6 +470,8 @@ def distill(cwd, model=True):
     lines = merge_pass(slug) + retire_pass(slug) + harden_pass(slug)
     import promote  # lessons held by several repos move up a layer
     lines += retire_pass(lessons.MACHINE) + harden_pass(lessons.MACHINE) + promote.scan(info if model else None)
+    lines += merge_pass(lessons.OWNER) + retire_pass(lessons.OWNER)
+    lines += cap_pass(slug) + cap_pass(lessons.MACHINE) + cap_pass(lessons.OWNER)
     status = "model pass not asked for"
     if model:
         more, status = model_pass(info)

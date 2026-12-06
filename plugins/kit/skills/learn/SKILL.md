@@ -1,7 +1,7 @@
 ---
 name: learn
-description: Use when the ledger says a review is due, when the user asks what the kit has learned or to undo a lesson, after the user corrects Claude, or when the verifier caught the same defect twice. Tidies the lesson ledger for this repo (merge, retire, propose hardening), shows or undoes what it learned, and turns a repeated mistake into a durable fix - a check, a hook entry, a project skill or a CLAUDE.md line, asking first before it changes a committed instruction file or .claude/kit.json.
-argument-hint: "[empty = distill + this session's corrections | undo <id> | retire <id> | wrong <id> | news | list | stats | export | import <file> | promote [id] | sweep [N] | papercuts [close <id> [note] | reopen <id>] | the lesson to make stick]"
+description: Use when the ledger says a review is due, when the user asks what the kit has learned ("cosa hai imparato?") or to forget or undo a lesson ("dimentica L42"), in any chat, after the user corrects Claude, or when the verifier caught the same defect twice. Tidies the lesson ledger for this repo (merge, retire, propose hardening), shows or undoes what it learned, and turns a repeated mistake into a durable fix - a check, a hook entry, a project skill or a CLAUDE.md line, asking first before it changes a committed instruction file or .claude/kit.json.
+argument-hint: "[empty = distill + this session's corrections | learned | forget <id> | undo <id> | retire <id> | wrong <id> | news | list | stats | export | import <file> | promote [id] | sweep [N] | papercuts [close <id> [note] | reopen <id>] | the lesson to make stick]"
 ---
 
 # /learn: the kit's lessons, kept small and true
@@ -15,6 +15,14 @@ start. This skill is the hand on that loop. Below, `L` is
 expanded, the script is in the kit plugin's `hooks/scripts/`).
 
 ## Commands
+
+`.` below is the folder the chat runs in: a repo, or an Orca bot's folder (`~/.orca/bots/<name>`),
+which the script maps to the bot's project.
+
+- **learned** ("cosa hai imparato?"): `$L learned .`, then say it in a few plain lines in the
+  user's language, newest first, with the ids so they can say "dimentica <id>".
+- **forget <id>** ("dimentica L42"): `$L forget <id> .` (O ids are the owner's preferences, M the
+  machine's, L this project's); say it is retired and that `undo <id>` brings it back.
 
 - **empty**: run `$L review --dry-run .`, then `$L review .`, and relay its lines as they are
   (each says what changed and how to undo it); the ledger is outside the repo and every change
@@ -41,8 +49,11 @@ expanded, the script is in the kit plugin's `hooks/scripts/`).
   with the kit itself, by kit part, most reported first. Offer the top one or two as claude-kit
   work, with the papercut text as the problem statement. `close <id> [note]` once its fix is
   merged (a new report of it reopens it); `reopen <id>` takes a close back.
-- **news**, **list**, **stats**: `$L news .`, `$L list --all .`, `$L stats .`; show the output,
-  shortened to what the user asked about.
+- **news**, **list**, **stats**, **control**, **week**: `$L news .`, `$L list --all .`, `$L stats .`,
+  `$L control .` (threads with lessons against the control group), `$L week` (the weekly line);
+  show the output, shortened to what the user asked about.
+- **tag <id>**: `$L tag <id> --paths 'glob,glob' --topics 'word,word' .` makes a lesson reach the
+  threads whose brief or files match it first.
 
 ## A hardening proposal or a correction to make stick
 

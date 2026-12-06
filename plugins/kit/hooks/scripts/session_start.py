@@ -16,6 +16,8 @@ which a cloud session or Remote Control may not load. `"mode": "light"` in the p
 In Orca mode (kitlib.orca_mode: kit.json `lead.coordinator` "orca" and Orca started the session)
 the project's Orca bot coordinates: ORCA_MODE takes the coordinator line's place, and nothing of
 the board (its warning, its reprint after a compaction, queued items, overnight pushes) is said.
+In an Orca bot's chat (its folder ~/.orca/bots/<name>, no kit.json) it prints only the owner's
+preferences and the bot's project's top lessons (lessons.bot_text, about 300 characters).
 
 A kit.json that exists is the opt-in, even `{}`, and so is the kit's state in the main checkout
 when kit.json went missing (kitlib.load_config): then MISSING takes the header's place, every
@@ -377,6 +379,9 @@ def main():
     if config is None:
         if kitlib.record_only(root):  # the guards alone run here: say so, and nothing else
             print(missing_line(root))
+        bot = bot_lessons(data, root)  # an Orca bot's chat: no kit.json, but the owner's lessons
+        if bot:
+            print(bot)
         return 0  # project has not opted in: stay silent
     coordinator = coordinator_line(data, config)
     if orca and not data.get("agent_id") and not os.environ.get("KIT_HEADLESS"):
@@ -455,10 +460,24 @@ def learned(root, reserved=0):
         lessons.harvest(root)
         news = lessons.take_news(root)
         block = "\n".join(t for t in (news_block(news), lessons.review_due(root)) if t)
-        text = lessons.deliver(root, "lead", SESSION_LESSONS - reserved - len(block))
+        context = lessons.context_of("", lessons.touched_files(root))  # lessons about files in play first
+        text = lessons.deliver(root, "lead", SESSION_LESSONS - reserved - len(block), context=context)
     except Exception:
         return []  # lessons are a help, never a reason for a session not to start
     return [t for t in (text, block) if t]
+
+
+def bot_lessons(data, root):
+    """In an Orca bot's chat (~/.orca/bots/<name>, not a repo): the owner's preferences and its
+    project's top lessons within lessons.BOT_CHARS (lessons.bot_text); "" elsewhere."""
+    if data.get("agent_id") or data.get("source") == "compact":
+        return ""
+    try:
+        import lessons
+        lessons.LOCK_WAIT = 1.0
+        return lessons.bot_text(data.get("cwd") or root)
+    except Exception:
+        return ""
 
 
 def news_block(news):

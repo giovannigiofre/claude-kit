@@ -779,7 +779,15 @@ config dir (`~/.claude` unless `CLAUDE_CONFIG_DIR` says otherwise):
 ~/.claude/kit-lessons/<slug>.ops.jsonl    before-images of every change, for undo
 ~/.claude/kit-lessons/<slug>.deliveries.jsonl  which thread was given which lessons, for scores
 ~/.claude/kit-lessons/_machine.jsonl      lessons that hold on this machine across repos
+~/.claude/kit-lessons/_owner.jsonl        the owner's preferences across projects (O ids)
 ```
+
+One store per scope: the owner's ledger for what the owner wants everywhere, the repo's ledger for
+the project, the machine's for what held in 2+ repos. The hand notes once kept in
+`~/.local/share/claude-kit/lessons/<project>.md` are folded into the repo ledgers as recipe lessons
+by `lessons.py migrate` (kit 2.3.0, run once by the owner: it backs the ledgers and the notes up
+first, puts back lessons an import had counted again at every start, M1 at 1,357, and removes the
+notes folder); nothing writes there any more.
 
 A repo is its normalized git origin, so every checkout and worktree of it shares one ledger (the
 slug is the auto mode one). Only kit code writes there; nothing in a repo can plant a lesson.
@@ -789,8 +797,16 @@ kit:verifier FAIL (SubagentStop: each problem headline becomes a candidate), and
 corrections (`corrections.py`, at SessionEnd and PreCompact: a typed turn that sets a standing rule,
 "d'ora in poi", "from now on", "la prossima volta", is active at once; one that corrects the work,
 "te l'ho già detto", "account sbagliato", "not what I asked", is a candidate; at most 5 a session,
-once each, interactive sessions only, Orca workers skipped; one news line at the next start says
-what was noted and how to undo it). kit:learn ran 0 times in the 30 days to 2026-12-06: a skill that
+once each; one news line at the next start says what was noted and how to undo it). Interactive
+sessions count, and so do Orca chats: Orca starts every session with `CLAUDE_CODE_ENTRYPOINT=orca`
+and `CLAUDE_CODE_SESSION_ATTENDED=0`, the owner's own chats with a bot included, so an Orca session
+counts its owner-typed turns, while a dispatched worker (its first turn is the worker preamble) and
+an automation run (its first turn starts `ROUTINE:`, `GOAL:` or `ITEM:`) have none; `claude -p` and
+overnight runs stay skipped. Each correction is scoped: one about how to answer, notify, ask or
+spend, or that says "in ogni progetto" and names no file or path, goes to the owner's ledger; the
+rest to the repo's. In a bot's chat (its folder is `~/.orca/bots/<name>`, not a repo) a project
+correction goes to the bot's project (Studio's `repos.md` maps the bot's name to its checkout), and
+a bot with no project (Studio, Growth) writes the owner's ledger only. kit:learn ran 0 times in the 30 days to 2026-12-06: a skill that
 waits for the model to notice a correction did not fire. A guard denial is
 counted as an event for the statistics but never becomes a lesson: the hook already enforces
 it, and a delivered copy would only spend the threads' budget. The verdict
@@ -815,16 +831,37 @@ next thread.
 
 **Delivery**: kit:implementer and kit:verifier get this repo's active lessons at start (the
 verifier minus its own memory, which it already reads), the main session gets gate and guard
-lessons after the gate lines. Lessons seen in the last 30 days come first, then the most repeated
-and newest (being delivered does not count as being seen); about 600 tokens for a thread, 400 for
-the session. With an empty ledger the thread gets the memory index lines directly.
+lessons after the gate lines. The owner's preferences come first (up to 400 characters, not for
+the verifier); then the lessons relevant to the work: a lesson's `paths` (globs) match a file the
+checkout changed or the brief names, or one of its `topics` is a word of the brief (the thread's
+brief is the prompt of the Agent call in the parent's transcript). A lesson with neither is matched
+on the paths its own text names; `lessons.py tag <id> --paths 'db/migrations/*' --topics stripe`
+sets them by hand. The rest fill what is left: lessons seen in the last 30 days, then the most
+repeated and newest (being delivered does not count as being seen); about 600 tokens for a thread,
+400 for the session, the budgets unchanged. Each header asks the agent to check a lesson still
+applies before acting on it. With an empty ledger the thread gets the memory index lines directly.
+
+**Orca bots**: a bot's chat starts in `~/.orca/bots/<name>`, which has no kit.json; SessionStart
+gives it about 300 characters: the owner's preferences, then its project's top lessons, and how
+to ask "cosa hai imparato?" or "dimentica <id>" (kit:learn `learned`, `forget`). It also reads the
+bot's `MEMORY.md` and imports each dated line that reports what the owner said (it names the
+owner and has no `· from:` another agent) as a candidate, with the bot, file and date as its
+evidence, once per line. Orca owns `SOUL.md` and `MEMORY.md`: the kit never writes them; the
+paragraph a bot needs is in `orca/project-bot.md` for the owner to paste.
+
+**Control group**: one implementer thread in 5 (`KIT_LESSONS_CONTROL_EVERY`, 0 turns it off; the
+unit is the branch the brief names, else the thread) gets the owner's preferences but no repo or
+machine lessons. The verifier always gets its own, so the measure stays the same. `lessons.py
+control` compares the two groups: the share of branches whose first verdict was FAIL, and the
+verifier problems per thread that repeat a known lesson; it says when either group has fewer than
+10 verdicts.
 
 **Scores**: each lesson counts its deliveries and its misses (seen again after it was delivered).
 `lessons.py wrong <id>` adds one to `harmful` and drops a keep; at 2 the distiller retires it.
 A lesson scores `helpful` when a thread it was delivered to ends with a kit:verifier PASS and the
-lesson was not seen again in between; each delivery scores once. Only a delivery that names its
-thread (`deliver(..., thread=agent_id)`) is matched to the verdict's agent id; the SubagentStart
-hook does not pass that id yet, so until it does `helpful` stays at 0.
+lesson was not seen again in between; each delivery scores once. It is a correlation (about 340
+per machine lesson on 2026-12-06), so it is kept as a record and never ranks; the control group
+is the measure.
 `lessons.py stats` lists deliveries, misses, the miss rate, helpful and harmful per lesson.
 
 **Between accounts**: with two Claude accounts (each its own config dir) the ledgers are separate.
@@ -847,9 +884,18 @@ marked wrong twice (`harmful`), and proposes retiring stale ones: automatic pitf
 lessons not seen for 60 days, candidates seen once in 30. A proposal changes nothing; accept it
 with `/kit:learn retire <id>`, or keep the lesson with `/kit:learn undo <id>` (it is not asked
 again). Unanswered, it is asked again after 30 days; a new sighting withdraws it. It also writes a hardening proposal
-for a lesson that came back twice after threads were told (a check, a test or a CLAUDE.md line;
-announced, never applied). Every change is one line at the next session start, with
+for a lesson that came back 3 times after threads were told: a deterministic check (a test, a lint
+rule, a kit.json check or guard entry), since telling threads did not work; announced, never
+applied. Past 30 active lessons in a repo (20 for the owner's), the lowest ranked retire, each with
+its undo line; one seen again comes back. Every change is one line at the next session start, with
 `undo: /kit:learn undo <id>`.
+
+**The owner's view**: `lessons.py learned DIR` lists what was learned for the owner and that repo
+(DIR may be a bot's folder), newest first; `forget <id>` retires one by hand (any ledger, by its
+O, M or L id) and `undo <id>` brings it back. `lessons.py week` is the one Italian line the
+two-weekly Learn routine sends to the phone, "Imparato 3 · Ritirato 2 · annulla: «dimentica
+fiscometro L42», ...". `lessons.py repos` lists the main checkout of every repo with a ledger, which
+is what the routine reviews.
 
 It may also make one model call to reword and merge lessons: `claude -p --model haiku` with no
 tools, hooks or plugins, from an empty folder, capped at $0.05 (`--max-budget-usd`) and run at

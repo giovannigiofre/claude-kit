@@ -2,9 +2,11 @@
 """SubagentStart (kit:implementer, kit:verifier, kit:designer): hand the thread what this repo has already learned.
 
 A subagent starts without the main session's memory, so a thread repeats defects the verifier has
-already written down and corrections the user has already made. This hook gives it the repo's
-active lessons from the kit's ledger (lessons.py: most repeated and newest first, the machine's
-cross-repo lessons included), within a hard budget (MAX_CHARS, about 600 tokens). The verifier is
+already written down and corrections the user has already made. This hook gives it the owner's
+preferences and the repo's active lessons from the kit's ledger (lessons.py: those whose paths or
+topics match the brief, read from the parent's transcript, and the files touched first, then most
+repeated and newest, the machine's cross-repo lessons included; one implementer thread in
+lessons.CONTROL_EVERY gets no repo lessons, the control group), within a hard budget (MAX_CHARS, about 600 tokens). The verifier is
 not given those pitfalls again: it gets its own memory instead (memory_text, in every git repo,
 kit.json or not): the absolute folder <main checkout>/.kit/agent-memory/kit-verifier (`.claude/`
 in a project the kit has not moved yet: kitlib.state_entry), made and kept out of git here, and its MEMORY.md index, newest lines first within MEMORY_CHARS. The guard
@@ -250,6 +252,44 @@ def designer_line(root=None):
             + (f"python3 -I {refs}" if refs else "kit-ui not installed, read the pins in research.md with gh api"))
 
 
+def brief_of(data, tail=400_000):
+    """The brief this subagent was started with: the prompt of the last Agent (or Task) call for its
+    type in the parent's transcript (SubagentStart's input has no prompt). "" when not found."""
+    path = data.get("transcript_path")
+    want = str(data.get("agent_type") or "")
+    if not path:
+        return ""
+    try:
+        with open(path, "rb") as fh:
+            fh.seek(0, 2)
+            fh.seek(max(0, fh.tell() - tail))
+            lines = fh.read().decode("utf-8", errors="replace").splitlines()
+    except OSError:
+        return ""
+    for line in reversed(lines):
+        if '"tool_use"' not in line:
+            continue
+        try:
+            row = json.loads(line)
+        except ValueError:
+            continue
+        for c in reversed(((row.get("message") or {}).get("content")) or []):
+            if isinstance(c, dict) and c.get("type") == "tool_use" and c.get("name") in ("Agent", "Task"):
+                given = c.get("input") or {}
+                if not want or given.get("subagent_type") == want:
+                    return str(given.get("prompt") or "")
+    return ""
+
+
+def scope_of(brief):
+    """The branch the brief names (subagent_stop.scope_of), the unit of the control group."""
+    try:
+        import subagent_stop
+        return subagent_stop.scope_of(brief)
+    except Exception:
+        return ""
+
+
 def main():
     data = kitlib.read_input()
     cwd = data.get("cwd") or os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()
@@ -270,8 +310,12 @@ def main():
                 import lessons as ledger
                 ledger.LOCK_WAIT = 1.0
                 ledger.harvest(cwd)  # a feedback memory written mid-session reaches the next thread
-                # the thread's id lets a later verifier PASS credit the lessons this thread was given
-                text = ledger.deliver(cwd, agent, budget, thread=str(data.get("agent_id") or ""))
+                # the thread's id lets a later verifier PASS credit the lessons this thread was given;
+                # its brief and the files touched put the lessons that match them first
+                brief = brief_of(data)
+                context = ledger.context_of(brief, ledger.touched_files(cwd))
+                text = ledger.deliver(cwd, agent, budget, thread=str(data.get("agent_id") or ""),
+                                      context=context, scope=scope_of(brief))
             except Exception:
                 text = ""
             text = text or compose_within(lessons(cwd, kitlib.config_dir(), agent), budget)

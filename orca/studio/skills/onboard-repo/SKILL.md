@@ -63,8 +63,9 @@ different things:
 
 When both are back:
 1. Send the owner the card and ask them to confirm or correct it. What they confirm goes into the
-   kit board's RULES (`.kit/lead/board.md`) once the kit PR is merged, else into
-   `~/.local/share/claude-kit/lessons/<repo>.md`.
+   kit board's RULES (`.kit/lead/board.md`) once the kit PR is merged, else into the repo's
+   lesson ledger, one line each: `python3 <kit>/hooks/scripts/lessons.py add recipe <key> "<line>" <repo>`
+   (`<kit>` is the newest folder under `~/.claude/plugins/cache/claude-kit/kit/`).
 2. Start the kit's board from the open PRs and issues, plus
    the kit PR as its first item.
 3. Have `kit:verifier` check the kit PR, then merge it or hand it to the owner, per MERGE.

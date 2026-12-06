@@ -14,11 +14,20 @@ standing rule as a lesson (lessons.capture, src "correction"):
     active on its second sighting, merged and reworded by the distiller (distill.py), which
     SessionEnd runs once enough events wait.
 
+Each correction has a scope: one that holds across projects (how to answer, notify, ask, what to
+spend: lessons.owner_scope) goes to the owner's ledger (`_owner.jsonl`, ids O1, O2, ...), which
+every project and every Orca bot chat gets; the rest to the repo's ledger. A session outside any
+repo (an Orca bot without a project, Studio) writes to the owner's ledger only; a bot with a
+project (Studio's repos.md) writes project corrections to that project.
+
 At most MAX_PER_SESSION a session, each once per session; one news line tells the owner what was
 noted and how to undo it, at the next session start or after the compaction. Owner turns only: the
-kit's own notices, compaction summaries, pasted briefs and an Orca coordinator's dispatch are
-skipped, and so are headless sessions (`claude -p`, the overnight runner). Text that looks like a
-secret is refused by the ledger. No model call. Standard library only.
+kit's own notices, compaction summaries, pasted briefs, an Orca coordinator's dispatch and an
+automation's prompt (its first turn starts ROUTINE:, GOAL: or ITEM:) are skipped, and so are
+headless sessions (`claude -p`, the overnight runner). Orca starts every session unattended
+(CLAUDE_CODE_SESSION_ATTENDED=0, entrypoint orca), the owner's chats with its bots included, so an
+Orca session counts when its turns are typed by the owner (lessons.orca_chat). Text that looks like
+a secret is refused by the ledger. No model call. Standard library only.
 """
 
 import json
@@ -41,6 +50,7 @@ CORRECTION = re.compile(
     r"(account|profilo|repo|branch|file|progetto|modello|cartella) sbagliat[oa]|perch[eé] hai\b|rifai perch[eé]|"
     r"i told you|i already said|that'?s wrong|not what i asked|you keep (doing|making|forgetting|ignoring|using)|"
     r"stop doing|why did you)", re.I)
+AUTOMATION = re.compile(r"^\s*(ROUTINE:|GOAL:|ITEM:)")
 NOISE = re.compile(r"^\s*(<|The kit plugin sent a message|This session is being continued|ROUTINE:|GOAL:|ITEM:|"
                    r"\[Image|You are working inside Orca|Background \(from)")
 SENTENCE = re.compile(r"[^.!?\n]*(?:[.!?]+|\n|$)")
@@ -66,8 +76,8 @@ def owner_turns(path):
                     content = "\n".join(b.get("text", "") for b in content if isinstance(b, dict) and b.get("type") == "text")
                 if not isinstance(content, str) or not content.strip():
                     continue
-                if not turns and "dispatched worker" in content:
-                    return []
+                if not turns and ("dispatched worker" in content or AUTOMATION.match(content)):
+                    return []  # an Orca worker or an automation run: no owner typed here
                 turns.append(content)
     except OSError:
         return []
@@ -103,23 +113,26 @@ def capture(data):
     """From a SessionEnd or PreCompact hook input: count the corrections, queue one news line.
     Returns the lesson ids noted (new or counted again). Never raises."""
     try:
-        if lessons.headless() or data.get("agent_id"):
+        if (lessons.headless() and not lessons.orca_chat()) or data.get("agent_id"):
             return []
         path, session = data.get("transcript_path"), str(data.get("session_id") or "")
         cwd = data.get("cwd") or "."
         if not path or not session:
             return []
+        info, _bot = lessons.place(cwd)
         noted = []
         for text, standing in find(path):
             key = lessons.key_of(text, "correction")
-            lesson = lessons.capture(cwd, "correction", key, f'The owner said: "{text}"', kind="preference",
-                                     agents=("lead", "implementer"), once_per=session,
-                                     activate_at=1 if standing else 2)
+            said, kw = f'The owner said: "{text}"', dict(once_per=session, activate_at=1 if standing else 2)
+            if not info or lessons.owner_scope(text):
+                lesson = lessons.capture_owner("correction", key, said, **kw)
+            else:
+                lesson = lessons.capture(info["main"], "correction", key, said, kind="preference",
+                                         agents=("lead", "implementer"), **kw)
             if lesson:
                 noted.append(lesson)
-        info = lessons.repo(cwd)
-        if noted and info:
-            with lessons.change(info["slug"], log=False) as state:
+        if noted:
+            with lessons.change(info["slug"] if info else lessons.OWNER, log=False) as state:
                 state["news"].append(f"noted {len(noted)} correction(s) from your messages as lessons "
                                      f"({', '.join(noted)}): /kit:learn list; undo: /kit:learn undo <id>")
         return noted

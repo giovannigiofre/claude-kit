@@ -11,7 +11,8 @@ hooks, so here the kit is already the orchestrator: nothing in `plugins/` change
 | `researcher`, `seo`, `seo-growth` | the agent files in `agents/`, in `~/.claude/agents/`; seo-growth's scripts in `seo-growth/` |
 | Studio and lead's three skills | the folder project `~/Documents/studio`, skills in its `.claude/skills/`; a bot named Studio with the same rules (`studio/SOUL.md`) is the phone entry point |
 | routines, inbox | Orca automations; the run's last message is the notification |
-| `~/.omnigent/seo-growth`, `lessons` | `~/.local/share/claude-kit/` (copied once) |
+| `~/.omnigent/seo-growth` | `~/.local/share/claude-kit/` (copied once) |
+| `lessons` (hand notes) | the kit's lesson ledger, `~/.claude/kit-lessons/` (`lessons.py migrate` folds the old notes in once) |
 
 Install or update: `sh orca/install.sh` (`--dry-run` shows what it writes).
 
