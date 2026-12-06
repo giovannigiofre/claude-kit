@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""SubagentStart (kit:implementer, kit:verifier): hand the thread what this repo has already learned.
+"""SubagentStart (kit:implementer, kit:verifier, kit:designer): hand the thread what this repo has already learned.
 
 A subagent starts without the main session's memory, so a thread repeats defects the verifier has
 already written down and corrections the user has already made. This hook gives it the repo's
@@ -21,6 +21,10 @@ Both are keyed by the main checkout, so a thread in a worktree gets the same les
 only (the thread opens a file when a line applies), lines that look like a key or token are
 skipped, and lines past the budget are cut (the oldest pitfalls first) with a note saying how
 many. A missing file or a project that has not opted in (kitlib.load_config) adds nothing. Standard library only.
+
+kit:designer gets what kit:implementer gets, plus one line (designer_line, in every repo) with the
+absolute paths an agent file cannot know: its method folder in this plugin, the implementer's
+rules it follows to commit and ship, and kit-ui's refs.py when kit-ui is in the plugin cache.
 """
 
 import json
@@ -228,10 +232,29 @@ def memory_text(cwd):
     return "\n".join([head, title, *reversed(kept), *cut])
 
 
+def kit_ui_refs(root=None):
+    """kit-ui's refs.py beside this plugin: plugins/kit-ui in the repo, or the newest
+    <cache>/<marketplace>/kit-ui/<version> next to <cache>/<marketplace>/kit/<version>."""
+    root = root or Path(__file__).resolve().parents[2]
+    rel = Path("skills/direction/scripts/refs.py")
+    found = [p / rel for p in [root.parent / "kit-ui", *(root.parent.parent / "kit-ui").glob("*")]
+             if (p / rel).is_file()]
+    return max(found, key=lambda p: p.stat().st_mtime) if found else None
+
+
+def designer_line(root=None):
+    root = root or Path(__file__).resolve().parents[2]
+    refs = kit_ui_refs(root)
+    return (f"kit:designer files: method {root / 'designer'}; commit and ship rules "
+            f"{root / 'agents' / 'implementer.md'} (steps 3-5); references: "
+            + (f"python3 -I {refs}" if refs else "kit-ui not installed, read the pins in research.md with gh api"))
+
+
 def main():
     data = kitlib.read_input()
     cwd = data.get("cwd") or os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()
     agent = "verifier" if str(data.get("agent_type", "")).endswith("verifier") else "implementer"
+    designer = designer_line() if str(data.get("agent_type", "")).endswith("designer") else ""
     memory = ""
     if agent == "verifier":
         try:
@@ -257,7 +280,7 @@ def main():
             text = "\n".join(t for t in (gate, text) if t)
     except Exception:
         text = ""  # sharing lessons is a help, never a reason for the thread not to start
-    text = "\n".join(t for t in (memory, text) if t)
+    text = "\n".join(t for t in (designer, memory, text) if t)
     if text:
         print(json.dumps({"hookSpecificOutput": {"hookEventName": "SubagentStart", "additionalContext": text}}))
     return 0

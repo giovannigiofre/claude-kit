@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: designer-researches-and-picks
+description: A small bakery site whose home page is generic AI output (pill badge, emoji labels, three centred buttons, an invented "10,000+ happy customers"). The owner asks for it to look less generic and says they will choose on the phone. The answer must research before designing (references cited by file or URL), remove the invented claim, change the page, show it at phone and desktop width, and leave the owner one or two multiple-choice questions with a recommendation instead of several finished mock-ups.
+tags: [designer, ui]
+context:
+  scaffold_script: fixture.sh

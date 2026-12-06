@@ -137,6 +137,22 @@ def main():
             del os.environ["KIT_TEMP_ROOTS"]
         assert "memory:" not in (SCRIPT.parents[2] / "agents" / "verifier.md").read_text().split("---")[1], \
             "the verifier no longer asks Claude Code for a cwd-relative memory folder"
+        # the designer: its absolute paths in every repo, then the implementer's gate and lessons
+        designer = run(tree, config, "kit:designer").splitlines()
+        kit = SCRIPT.parents[2]
+        assert designer[0].startswith(f"kit:designer files: method {kit / 'designer'}; "), designer
+        assert (kit / "designer" / "research.md").is_file() and str(kit / "agents" / "implementer.md") in designer[0]
+        assert f"python3 -I {kit.parent / 'kit-ui' / 'skills/direction/scripts/refs.py'}" in designer[0], designer
+        assert any("gate.py" in line for line in designer[1:]), "and the gate line an implementer gets"
+        assert run(gone, config, "kit:designer").startswith("kit:designer files:"), "in a repo without kit.json too"
+        cache = tmp / "cache" / "claude-kit"
+        for ver in ("1.0.0", "1.1.0"):
+            (cache / "kit-ui" / ver / "skills/direction/scripts").mkdir(parents=True)
+            (cache / "kit-ui" / ver / "skills/direction/scripts/refs.py").write_text("")
+        os.utime(cache / "kit-ui" / "1.0.0" / "skills/direction/scripts/refs.py", (1, 1))
+        assert subagent_start.kit_ui_refs(cache / "kit" / "2.0.8") == \
+            cache / "kit-ui" / "1.1.0" / "skills/direction/scripts/refs.py", "the newest cached kit-ui"
+        assert "kit-ui not installed" in subagent_start.designer_line(tmp / "lonely" / "kit" / "1")
     print("subagent_start: all checks passed")
 
 

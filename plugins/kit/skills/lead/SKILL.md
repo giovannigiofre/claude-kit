@@ -82,9 +82,9 @@ that reaches you anyway needs no reply: end the turn without a word.
 ## Threads
 
 Start queued items while fewer than PARALLEL are working and the budget allows: `kit:implementer`
-in the background with `isolation: "worktree"` (cut from this session's repo at its default
-branch); keep the agent ID the call returns: it is how you SendMessage, TaskStop and log the
-thread (a name needs agent teams, off in the kit). Work in another repo: no isolation; the brief's
+(`kit:designer` for UI or visual work) in the background with `isolation: "worktree"` (cut from
+this session's repo at its default branch); keep the agent ID the call returns: it is how you
+SendMessage, TaskStop and log the thread (a name needs agent teams, off in the kit). Work in another repo: no isolation; the brief's
 first step is `git -C <repo> fetch && git -C <repo> worktree add -b <branch> <repo>-<id>
 origin/<default>` with `<repo>` absolute, and it names that repo's gate. No worktrees possible:
 one thread at a time in the main checkout, on its own branch. A thread sees nothing of this

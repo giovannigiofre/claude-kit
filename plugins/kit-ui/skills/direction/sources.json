@@ -28,17 +28,30 @@
       "seconds": 0.9
     },
     {
+      "id": "unslop",
+      "repo": "heydamir/unslop",
+      "url": "https://github.com/heydamir/unslop.git",
+      "sha": "8091f22aaf303843caf45528541f746b4767e3de",
+      "paths": ["/LICENSE", "/skills/unslop/SKILL.md", "/skills/unslop/references/signs.md", "/skills/unslop/references/tokens.md", "/skills/unslop/references/visuals.md", "/skills/unslop/references/refs.md"],
+      "license": "CC-BY-4.0",
+      "attribution": "unslop by Damir Sokolovsky (heydamir/unslop), CC BY 4.0",
+      "good_for": "the signs of AI-looking UI, each with its fix (signs.md), exact values per pass (tokens.md), the nine-pass redline order; its scripts, images and story video are left out",
+      "size": "76KB",
+      "files": 6,
+      "seconds": 2.4
+    },
+    {
       "id": "awesome-design-md",
       "repo": "VoltAgent/awesome-design-md",
       "url": "https://github.com/VoltAgent/awesome-design-md.git",
-      "sha": "fcc70284932276d085f01ef9f83edde90b1258cb",
-      "paths": ["/LICENSE", "/design-md/1win/DESIGN.md", "/design-md/aljazeera/DESIGN.md", "/design-md/dell-1996/DESIGN.md", "/design-md/dji/DESIGN.md", "/design-md/hp/DESIGN.md", "/design-md/jobright/DESIGN.md", "/design-md/mercury/DESIGN.md", "/design-md/mydealz/DESIGN.md", "/design-md/nerdwallet/DESIGN.md", "/design-md/nintendo-2001/DESIGN.md", "/design-md/oracle/DESIGN.md", "/design-md/oura/DESIGN.md", "/design-md/sap/DESIGN.md"],
+      "sha": "7bbe41f49bf73c902d5825b4374976c3be3f3f62",
+      "paths": ["/LICENSE", "/design-md/1win/DESIGN.md", "/design-md/aljazeera/DESIGN.md", "/design-md/basecamp/DESIGN.md", "/design-md/chase/DESIGN.md", "/design-md/dell-1996/DESIGN.md", "/design-md/dji/DESIGN.md", "/design-md/ghost/DESIGN.md", "/design-md/gitbook/DESIGN.md", "/design-md/hp/DESIGN.md", "/design-md/jobright/DESIGN.md", "/design-md/mercury/DESIGN.md", "/design-md/mydealz/DESIGN.md", "/design-md/nerdwallet/DESIGN.md", "/design-md/nintendo-2001/DESIGN.md", "/design-md/oracle/DESIGN.md", "/design-md/oura/DESIGN.md", "/design-md/paypal/DESIGN.md", "/design-md/ramp/DESIGN.md", "/design-md/sap/DESIGN.md", "/design-md/squareup/DESIGN.md", "/design-md/todoist/DESIGN.md", "/design-md/ysl/DESIGN.md"],
       "license": "MIT",
       "attribution": "VoltAgent awesome-design-md, MIT",
-      "good_for": "13 brand DESIGN.md files open-design lacks (66 of its 84 overlap): fintech, news, hardware, enterprise",
-      "size": "417KB",
-      "files": 14,
-      "seconds": 0.9
+      "good_for": "22 brand DESIGN.md files open-design lacks: fintech and banking (Chase, PayPal, Ramp, Square, Mercury, NerdWallet), news and publishing (Al Jazeera, Ghost, GitBook), calm product (Basecamp, Todoist), luxury fashion (YSL), hardware, enterprise",
+      "size": "686KB",
+      "files": 23,
+      "seconds": 2.4
     },
     {
       "id": "govuk",
@@ -159,6 +172,18 @@
     {
       "repo": "Apple Human Interface Guidelines",
       "why": "a website with no public git source or reuse licence; open-design has apple/DESIGN.md"
+    },
+    {
+      "repo": "Leonxlnx/taste-skill v2.5.x",
+      "why": "its rebuild deals hero, palette and type at random for marketing sites and drops inspect.mjs and lint.mjs, the parts the kit uses; the kit keeps v2.1.4"
+    },
+    {
+      "repo": "0design/unslop-skill",
+      "why": "no licence (NOASSERTION), 36 stars, reads its rule canon over an MCP server; heydamir/unslop covers the same audit as readable files"
+    },
+    {
+      "repo": "Mobbin, Refero library, Page Flows, NicelyDone",
+      "why": "paid screen libraries behind a login with terms against scraping; a strong brand's live site, looked at in a real browser and cited by URL, does the same job"
     }
   ]
 }

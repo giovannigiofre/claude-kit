@@ -38,9 +38,10 @@ On the owner's yes:
 1. `gh repo create <owner>/<name> --<visibility> --add-readme --description "<one line from
    the brief>"`, then `gh repo clone <owner>/<name> ~/Documents/repositories/<name>`. The repo
    starts with only a README, so the scaffold goes through a PR like everything else.
-2. Visual direction asked for: `designer` in parallel on two or three directions as static
-   previews in the idea folder, with screenshots at 390 and 1440px. The chosen one becomes the
-   project's DESIGN.md and tokens in a later PR, from the project's own conversation.
+2. Visual direction asked for: one `kit:designer` researches, builds its recommended direction
+   as a static preview in the idea folder with screenshots at 390 and 1440px, and returns the
+   owner's pick as at most two multiple-choice questions, its recommendation first. The answer
+   becomes the project's DESIGN.md and tokens in a later PR, from the project's own conversation.
 
 ## 4. Hand off
 

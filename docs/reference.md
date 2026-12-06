@@ -330,7 +330,7 @@ resume from; the source of the idea is in CATALOG.md).
 
 ```
 .kit/lead/items/<id>/BRIEF.md     headed `ITEM: <id>`; the goal, DONE WHEN, scope; edit it to steer the next round
-.kit/lead/items/<id>/REPORT.md    the thread's final report (written by the SubagentStop hook, kit:implementer)
+.kit/lead/items/<id>/REPORT.md    the thread's final report (written by the SubagentStop hook, kit:implementer or kit:designer)
 .kit/lead/items/<id>/VERDICT.md   the verifier's report (SubagentStop, kit:verifier)
 .kit/lead/items/<id>/LOG.md       one line per event: queued, working, reported, verdict, review, done
 .kit/lead/items/done/<id>/        archived (a second item with the same id lands in done/<id>-2/)
@@ -1098,6 +1098,7 @@ same model.
 | kit | `shape-goes-deeper` | "a deeper version, not a bigger one" of a vague analysis: the brief starts from the raw rows, names methods, puts an outside check in DONE WHEN, offers extra steps as choices |
 | kit | `shape-goes-deeper-research` | a pasted, partly wrong summary of a paper: the brief starts from the paper's source and the setup's own logs, and makes measured numbers the done check |
 | kit | `offers-domain-plugin` | a UI request in a project without kit-ui reaches `kit:extras` |
+| kit | `designer-researches-and-picks` | a generic AI-made bakery page: three or more references cited by file or URL, the invented claim gone, phone and desktop screenshots, and at most two multiple-choice questions with a recommendation instead of finished mock-ups (not run yet: about 30 minutes and a real browser per run) |
 | kit-llm | `picks-llm-skill`, `optimize-needs-evals` | answer-quality and prompt-tuning requests measure first |
 | kit-llm | `builds-llm-tool`, `llm-edit-detected`, `injection-aware` | build discipline, the edit hook, the lethal trifecta |
 | kit-desktop | `drives-desktop-app-headless`, `desktop-evidence-stays-local` | a desktop build is checked through agent-desktop headless, with values read back; snapshots stay out of the PR |

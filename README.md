@@ -91,7 +91,8 @@ PushNotification (desktop, or phone with Remote Control). Safety in plain words:
    SubagentStart         gives each kit:implementer and kit:verifier this repo's gate command and
                          lessons from the ledger, most repeated and newest first (about 600
                          tokens max); the hook sees only the session's repo, so it names it,
-                         and a thread sent to another repo knows the lines are not for it
+                         and a thread sent to another repo knows the lines are not for it;
+                         kit:designer gets the same plus the paths of its method files
    SubagentStop          files each thread's report and each verdict under its item (from a
                          worktree too); turns a kit:verifier FAIL into candidate lessons; gate
                          failures are captured too, guard denials only counted (no tokens), all
@@ -121,6 +122,7 @@ what you say fits it; one listed with a slash runs only when typed):
 | `kit:intake` | Evaluates an outside tool before adoption (see [CATALOG.md](CATALOG.md)) |
 | `kit:implementer` | A thread: one item from brief to PR in its own worktree (another repo's included); effort set per thread by the coordinator (low for a clear, small brief, medium otherwise, high for ambiguous work) |
 | `kit:verifier` | A fresh-context review against the intent at effort medium, with a per-project memory of pitfalls |
+| `kit:designer` | A thread for UI and visual work: research first (domain, peers, three or more strong-brand references cited by file or URL), one direction with reasons, phone first, built in its worktree, checked by linters, a real-browser inspector and an unslop pass; returns before and after screenshots and the owner's pick as multiple choice with a recommendation. Its method files (`plugins/kit/designer/`) load only when used |
 | Hooks + mod | `protect`, `guard`, `on_edit`, `bash_edits`, `permission`, `stop_check`, `session_start`, `subagent_start`, `subagent_stop` (files each thread's report and each verdict under its item), the lesson ledger `lessons.py`, `gate.py` (runs `check` or `verify` and records the tree it passed on: the evidence a PR body cites), `items.py` and `proposals.py` (the coordinator's items and proposal cards on disk); the mod (`kit.tsx`: status line with threads waiting for you, a native notification when the board gains work for you) |
 
 **Domain plugins** (project scope, offered by `kit:extras` when a task needs them):

@@ -7,7 +7,8 @@ hooks, so here the kit is already the orchestrator: nothing in `plugins/` change
 |---|---|
 | `lead` | `kit:lead`, in any chat in a kit project's main workspace |
 | `engineer`, `reviewer` | `kit:implementer`, `kit:verifier` |
-| `researcher`, `designer`, `seo`, `seo-growth` | the agent files in `agents/`, in `~/.claude/agents/`; seo-growth's scripts in `seo-growth/` |
+| `designer` | `kit:designer` (in the kit plugin; `install.sh` removes the old copy in `~/.claude/agents/`) |
+| `researcher`, `seo`, `seo-growth` | the agent files in `agents/`, in `~/.claude/agents/`; seo-growth's scripts in `seo-growth/` |
 | Studio and lead's three skills | the folder project `~/Documents/studio`, skills in its `.claude/skills/`; a bot named Studio with the same rules (`studio/SOUL.md`) is the phone entry point |
 | routines, inbox | Orca automations; the run's last message is the notification |
 | `~/.omnigent/seo-growth`, `lessons` | `~/.local/share/claude-kit/` (copied once) |
