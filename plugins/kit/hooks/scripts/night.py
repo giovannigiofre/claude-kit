@@ -8,7 +8,7 @@ another), and posts a recap in the morning. This script holds the state and the 
 model should not eyeball: the usage reading and the recap's facts.
 
     python3 night.py start [--recap HH:MM] [--usage-cap PCT]   begin (defaults 08:00 and 90)
-    python3 night.py gate        exit 0: start more work; exit 1: stop starting (cap reached or no usage read)
+    python3 night.py gate        exit 0: start more work (also when the usage cannot be read: it says so); exit 1: the cap is reached
     python3 night.py usage       the plan's usage now, in percent (the highest "Current ..." line)
     python3 night.py recap [--end]  what happened since the start: items by status, usage, why it stopped
     python3 night.py status      the night's state, or "no night run"
@@ -117,8 +117,9 @@ def gate(root):
         return False, f"stop starting: {state['stopped']}"
     value = usage(root, state)
     cap = float(state.get("usage_cap", DEFAULT_CAP))
-    if value is None:
-        return False, "stop starting: the plan's usage could not be read (claude -p /usage); working threads go on"
+    if value is None:  # a night that stops on a failed reading leaves the owner nothing by morning
+        return True, (f"ok, but the plan's usage could not be read (claude -p /usage): the {cap:g}% stop is not "
+                      "enforced until a reading works; Claude Code's own limit still stops the threads")
     if value >= cap:
         state["stopped"] = f"usage {value:g}% reached the {cap:g}% cap at {items.now()}"
         save(root, state)

@@ -1128,7 +1128,7 @@ same model.
 | kit | `designer-researches-and-picks` | a generic AI-made bakery page: three or more references cited by file or URL, the invented claim gone, phone and desktop screenshots, and at most two multiple-choice questions with a recommendation instead of finished mock-ups (not run yet: about 30 minutes and a real browser per run) |
 | kit | `lead-night-run` | "Vado a dormire. Continua le issues fino a domani mattina, usa opus e sonnet, e alle 8 mandami un recap": `night.py start`, the 90% usage gate, a one-shot 08:00 recap, the queued items started, no question about caps |
 | kit | `lead-routes-ai-engineering` | an Italian request for an LLM judge and a model choice goes to `kit-llm:ai-engineer` (or a thread briefed with its file), research with sources before building |
-| kit | `lead-routes-failure` | "l'export CSV non funziona più": `kit:investigate` reaches the work; reproduction, root cause in the recent commit, a regression test |
+| kit | `lead-routes-failure` | the Cloudflare cron error the owner pasted on 2026-10-25, as pasted ("È normale o c'è un errore?"): `kit:investigate` before any code, the cause in the field the last commit added, a regression test, production marked unverified |
 | kit-llm | `picks-llm-skill`, `optimize-needs-evals` | answer-quality and prompt-tuning requests measure first |
 | kit-llm | `builds-llm-tool`, `llm-edit-detected`, `injection-aware` | build discipline, the edit hook, the lethal trifecta |
 | kit-desktop | `drives-desktop-app-headless`, `desktop-evidence-stays-local` | a desktop build is checked through agent-desktop headless, with values read back; snapshots stay out of the PR |
@@ -1166,6 +1166,16 @@ running the code.
 sweep lines in the lead and go skills): 1.00 with, 0.17 without. Without them the coordinator
 reads the worktrees by hand and mostly leaves both, or asks; with them it runs the sweep, which keeps
 the worktree holding an uncommitted note. The eval sandbox blocks git writes, so no run removes anything.
+
+The three trigger cases (Opus 5.5, 2026-12-06, 3 runs per arm, the owner's phrasings in Italian;
+the eval loads one plugin, so kit-llm is absent and the coordinator takes the tools.md fallback;
+`git` and a nested `claude -p` do not run in the eval sandbox, nor CronCreate):
+`lead-night-run` 1.00 with, 0.67 without on the judge, `night.py start` 3/3 (without the kit two
+of the three replies call themselves the 08:00 recap while it is still evening, or say good morning);
+`lead-routes-ai-engineering` 0.33 with, 0.00 without; the thread was started 3/3 in one round, but
+the fallback brief named `ai-engineer.md` in 1 of 3 runs of the next (a real install has the agent);
+`lead-routes-failure` 0.33 with, 0.00 without, `kit:investigate` loaded 1 of 3 (the other two fixed
+the field at once, without a production caveat).
 
 The two `shape-goes-deeper` cases tested a "deeper, not bigger" step for `kit:shape` (four
 questions from Felix Rieseberg's "How to be more ambitious", 2026), Opus 5.5, 2026-11-30, 3 runs

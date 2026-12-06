@@ -389,9 +389,12 @@ def plan_usage():
 def cap_reached(args, state):
     if args.max_usage_pct is not None:
         used = plan_usage()
-        if used is None:
-            return "the plan's usage could not be read (claude -p /usage), so --max-usage-pct cannot hold"
-        if used >= args.max_usage_pct:
+        if used is None:  # the run goes on: a failed reading is not a reason to lose the night
+            if not getattr(args, "usage_warned", False):
+                args.usage_warned = True
+                print(f"overnight: WARNING the plan's usage could not be read (claude -p /usage); "
+                      f"--max-usage-pct {args.max_usage_pct:g} is not enforced until it can be")
+        elif used >= args.max_usage_pct:
             return f"plan usage {used:g}% reached --max-usage-pct {args.max_usage_pct:g}"
     if args.max_iterations and state["iteration"] >= args.max_iterations:
         return f"max iterations ({args.max_iterations})"

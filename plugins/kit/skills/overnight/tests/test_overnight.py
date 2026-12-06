@@ -191,7 +191,7 @@ def test_budget_cap():
 
 def test_plan_usage_cap():
     """--max-usage-pct reads the plan's usage before each iteration (30, 60, 90 here) and stops at
-    the cap; a usage that cannot be read stops the run instead of running blind."""
+    the cap; a usage that cannot be read warns once and the run goes on to its other stops."""
     d, fake = repo(["change"] * 10)
     counter = d.parent / f"usage_{d.name}.py"
     counter.write_text("import json, pathlib\n"
@@ -202,8 +202,8 @@ def test_plan_usage_cap():
     assert end["iteration"] == 2 and "plan usage 90% reached" in end["stop_reason"], end
     assert "plan usage 90%" in out and "WARNING" not in out, out
     d, fake = repo(["change"] * 10)
-    _, end, _ = run(d, fake, "--max-usage-pct", "90", env_extra={"KIT_USAGE_CMD": "false"})
-    assert end["iteration"] == 0 and "could not be read" in end["stop_reason"], end
+    out, end, _ = run(d, fake, "--max-usage-pct", "90", "--max-iterations", "2", env_extra={"KIT_USAGE_CMD": "false"})
+    assert end["iteration"] == 2 and out.count("could not be read") == 1, (out, end)
 
 
 def test_token_and_iteration_caps():

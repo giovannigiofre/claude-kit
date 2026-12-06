@@ -99,11 +99,12 @@ def main():
     code, out, _ = run(repo, "gate", usage=usage_cmd(tmp, REAL))
     check("once stopped, the night stays stopped", code == 1 and "stop starting" in out, out)
 
-    # an unreadable usage is a stop, not a guess
+    # an unreadable usage does not end the night (the owner would wake to nothing), but it says so
     (repo / ".kit" / "lead" / "night.json").unlink()
     run(repo, "start", "--recap", "07:30", "--usage-cap", "80", usage="false")
     code, out, _ = run(repo, "gate", usage="false")
-    check("usage unknown: stop starting", code == 1 and "could not be read" in out, out)
+    check("usage unknown: work goes on, and the line says the cap is not enforced",
+          code == 0 and "could not be read" in out and "80%" in out, out)
 
     # the recap: items that moved since the start, by their last status
     (repo / ".kit" / "lead" / "night.json").unlink()

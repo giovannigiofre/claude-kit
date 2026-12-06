@@ -65,8 +65,8 @@ you know". The kit mod holds a thread's interim notice (waiting on its own backg
 that reaches you anyway needs no reply: end the turn without a word.
 
 - **A question:** answer in place, from the board and the threads' reports.
-- **New work:** a change you can finish in a handful of tool calls you make yourself, on a branch (a reported
-  failure through `kit:investigate`; LLM work is never that small: it goes to its thread); otherwise one thread per independent piece. A follow-up in an area a thread is already working on goes to that thread
+- **New work:** a change you can finish in a handful of tool calls you make yourself, on a branch (a reported failure:
+  load `kit:investigate` before touching code; LLM work is never that small: it goes to its thread); otherwise one thread per independent piece. A follow-up in an area a thread is already working on goes to that thread
   (SendMessage to its agent ID; it arrives even while a command runs). Say which thread got what.
   - Finding something out without changing code is a **scout** thread: a `kit:implementer` on a
     `--kind scout` item, briefed read-only; its report lands in the item's REPORT.md.
