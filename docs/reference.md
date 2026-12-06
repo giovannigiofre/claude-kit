@@ -559,8 +559,13 @@ kit acts on:
   with `..._FORCE=1` overrides the model of every subagent. Each thread's `cost` line now carries
   `model=`, `effort=`, `usd=` (list price, `hooks/scripts/models.py` PRICES) and `type=`;
   `python3 hooks/scripts/models.py [--days N] [--json]` turns them into one row per starting
-  model and effort: items, first-review passes, rounds to PASS, moves to another model and
-  dollars per item. Check the table against it before changing it.
+  model and effort: items, first-review passes and their rate, rounds to PASS, moves to another
+  model, implementer and verifier dollars per item, and dollars per merged PR (an archived item
+  whose LOG names a PR). A session Orca starts as a worker has no item: `worker_cost.py` (Stop,
+  at most every two minutes, and SessionEnd) writes its model, effort, dollars, agent type, Orca
+  task and opened PR to `.kit/costs/<session>.json`, and models.py adds a table of those. A
+  Sonnet implementer's brief ends with the checklist in `skills/lead/briefs.md`, six lines drawn
+  from the verifier FAILs of its first measured day. Check the table against it before changing it.
 - **The weekly stop.** The kit mod reads the account's 7-day window from Claude Code
   (`session.usage().rateLimits`, the figure the status line's `rate_limits.seven_day` shows) at
   every spawn: from 90% it refuses any new subagent but `kit:verifier`, a resume or a fork, and

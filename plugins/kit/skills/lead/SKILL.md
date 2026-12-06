@@ -102,7 +102,7 @@ this conversation, so the brief carries everything it needs:
   caller, Opus for high risk (auth, money, data migrations, security, legal rules) and after
   Sonnet failed review twice; scouts at `low`, the verifier on its own (Opus, `medium`);
 - the lines of [briefs.md](briefs.md) the work calls for: a migration, a tracked milestone,
-  browser tests, UI text that shows what people typed;
+  browser tests, UI text that shows what people typed, and its Sonnet checklist on every Sonnet thread;
 - for an item that is large, architectural or reads two ways, the fresh-eyes check first
   ([fresh-eyes.md](fresh-eyes.md)): fix what it finds in the brief before the thread starts.
 
