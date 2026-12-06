@@ -261,7 +261,7 @@ def test_distill():
     miss = lessons.observe(slug, "miss", "pitfall", "docs name codes from unmerged sibling branches", "user",
                            activate_at=1)
     lessons.mark_delivered(slug, [miss])
-    for _ in range(2):
+    for _ in range(distill.MISSES_TO_HARDEN):  # three repeats after delivery: a deterministic check
         lessons.observe(slug, "miss", "pitfall", "same", "verifier-fail")
 
     lines, _ = distill.distill(repo, model=False)

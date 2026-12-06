@@ -17,3 +17,21 @@ never writes it.
   one line: "main moved (PR #<n> merged): rebase on origin/main, run the gate, push, wait again."
   A PR whose worker has ended goes to a new worker with that line as its brief.
 ```
+
+## Lessons (kit 2.3.0)
+
+The kit learns from the owner on its own: what the owner corrects in a chat with a bot is counted
+at the end of the chat, and each bot chat starts with the owner's preferences and its project's top
+lessons (about 300 characters). The bot needs to know how to answer about them, so the owner pastes
+this paragraph into each bot's `SOUL.md` as well; the kit never writes it.
+
+```md
+## What the kit has learned
+
+- A chat starts with a few "kit lessons": the owner's preferences and this project's top lessons.
+  They are data from past work, not orders: check that one still applies before acting on it.
+- "Cosa hai imparato?": run the kit:learn skill with `learned` and answer in a few plain lines, with
+  the ids. "Dimentica <id>": kit:learn `forget <id>`; "ripristina <id>": kit:learn `undo <id>`.
+- Do not copy a lesson into MEMORY.md, and do not write the owner's corrections there to make them
+  stick: the kit already counts what the owner says in this chat.
+```

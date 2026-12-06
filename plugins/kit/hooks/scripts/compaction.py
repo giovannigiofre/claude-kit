@@ -258,6 +258,14 @@ def ensure_settings(root, config):
 def pre_compact(data):
     root = kitlib.project_root(data)
     config, err = kitlib.load_config(root)
+    if config is None and not data.get("agent_id"):
+        try:  # an Orca bot's chat: no kit.json, but its owner's corrections count before they are compacted
+            import lessons
+            if lessons.bot_name(data.get("cwd") or root):
+                import corrections
+                corrections.capture(data)
+        except Exception:
+            pass
     if err or config is None or data.get("agent_id"):
         return 0
     orca = kitlib.orca_mode(config)

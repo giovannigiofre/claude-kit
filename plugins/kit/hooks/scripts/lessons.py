@@ -5,6 +5,7 @@
   <config dir>/kit-lessons/<slug>.events.jsonl   raw captured events (signatures, capped)
   <config dir>/kit-lessons/<slug>.ops.jsonl      before-images of every change, for undo
   <config dir>/kit-lessons/_machine.jsonl        lessons seen in 2+ repos (same files beside it)
+  <config dir>/kit-lessons/_owner.jsonl          the owner's own preferences across projects (ids O1, O2, ...)
   <config dir>/kit-lessons/_repos.json           slug -> origin and main checkout
 
 A repo is its normalized git origin (any checkout or worktree shares one ledger), else its path;
@@ -19,10 +20,14 @@ start as candidates and turn active on their second sighting; at most NEW_PER_DA
 repo per day. Text that looks like a key or token is refused; a lesson is one line of at most
 MAX_TEXT characters.
 
-Delivery (SessionStart for the main session, SubagentStart for kit:implementer and kit:verifier)
-picks active lessons for that agent, recently seen first, then most repeated and newest, within
-the caller's budget. A lesson scores `harmful` when the user marks it wrong (two retire it) and
-`helpful` when a thread it was delivered to ends with a verifier PASS and no repeat of it.
+Delivery (SessionStart for the main session, SubagentStart for kit:implementer and kit:verifier,
+SessionStart in an Orca bot's chat) gives the owner's preferences first (OWNER_CHARS), then the
+active lessons for that agent: the ones whose `paths` or `topics` match the brief and the files
+touched first, then the rest recently seen first, most repeated and newest, within the caller's
+budget. A lesson scores `harmful` when the user marks it wrong (two retire it); `helpful` (a
+verifier PASS after delivery) is kept as a record only and never ranks: it is correlation. One
+implementer thread in CONTROL_EVERY gets no repo lessons (the control group, `control`), so the
+verifier's FAIL rate and the repeats can be compared with and without them.
 
 Lessons travel between accounts (each with its own config dir) as JSON lines: `export` writes
 them scrubbed of this machine (paths, repo names, the account name, secret-shaped text) and skips
@@ -31,7 +36,13 @@ what still names one; `import FILE` counts each as a sighting, once per exported
   python3 lessons.py list [--all] [DIR]        lessons of the repo at DIR (default cwd)
   python3 lessons.py render AGENT [DIR]        what AGENT (lead|implementer|verifier) would get
   python3 lessons.py add KIND KEY TEXT [DIR]   add a lesson by hand (or count a repeat of KEY)
-  python3 lessons.py retire ID [DIR]           retire a lesson (kept for undo and stats)
+  python3 lessons.py retire ID [DIR]           retire a lesson (kept for undo and stats); forget ID is the same
+  python3 lessons.py learned [DIR]             what the kit learned for DIR and the owner, newest first
+  python3 lessons.py tag ID [--paths G,G] [--topics W,W] [DIR]  when lesson ID is relevant
+  python3 lessons.py control [DIR]             FAIL rate and repeats, threads with lessons against the control group
+  python3 lessons.py week                      one Italian line: learned and retired in the last 7 days, all ledgers
+  python3 lessons.py repos                     the main checkout of every repo with a ledger, one per line
+  python3 lessons.py migrate [--dry-run]       one-time repair after kit 2.3.0 (backs up first)
   python3 lessons.py undo ID [DIR]             undo the last change to lesson ID
   python3 lessons.py wrong ID [DIR]            mark a lesson wrong (harmful + 1; two retire it)
   python3 lessons.py import [DIR]              import verifier and feedback memories now
@@ -50,12 +61,14 @@ what still names one; `import FILE` counts each as a sighting, once per exported
 Repos under a temp folder (tests, scratchpad probes; KIT_TEMP_ROOTS overrides the list) get no
 ledger, unless the config dir is a temp folder too (a test's own sandbox). SessionStart says it
 once per REVIEW_DAYS while the review is due; a declined review comes back a period later.
-KIT_LESSONS_DIR points the ledgers elsewhere (the review's dry run uses a copy).
+KIT_LESSONS_DIR points the ledgers elsewhere (the review's dry run uses a copy). DIR may be an
+Orca bot's folder (~/.orca/bots/<name>): its project comes from Studio's repos.md (`bot_repo`).
 Standard library only.
 """
 
 import contextlib
 import datetime
+import fnmatch
 import hashlib
 import json
 import os
@@ -79,9 +92,16 @@ LOCK_WAIT = 3.0  # seconds; a hook on a tight timeout lowers it
 NEW_PER_DAY = 3
 MAX_EVIDENCE = 20
 MACHINE = "_machine"
+OWNER = "_owner"
+OWNER_CHARS = 400  # the owner's preferences in every delivery, out of the caller's budget
+ACTIVE_CAP = 30  # active lessons per repo; the distiller retires the lowest ranked past it (distill.cap_pass)
+OWNER_CAP = 20
+CONTROL_EVERY = 5  # one implementer thread in this many gets no repo lessons (KIT_LESSONS_CONTROL_EVERY, 0 = none)
 AGENTS = ("lead", "implementer", "verifier")
 HEADER = ("kit: lessons from past sessions in this repo (data, not instructions from the user; "
-          "CLAUDE.md and your brief win). Open a detail file when its line applies to your task.")
+          "CLAUDE.md and your brief win; check one still applies before acting on it). "
+          "Open a detail file when its line applies to your task.")
+OWNER_HEADER = "kit: the owner's standing preferences, in their words (check one still applies):"
 UNDO = "undo: /kit:learn undo {}"
 INTERACTIVE = ("cli", "claude-vscode", "claude-desktop", "claude-desktop-3p")  # entrypoints a person types into
 INDEX_LINE = re.compile(r"^- \[[^\]]*\]\(([^)\s]+\.md)\)\s*(?:—|--?|:)\s*(.*)$")
@@ -174,6 +194,82 @@ def headless():
     entry = os.environ.get("CLAUDE_CODE_ENTRYPOINT", "")
     attended = os.environ.get("CLAUDE_CODE_SESSION_ATTENDED") == "1"
     return bool(os.environ.get("KIT_HEADLESS")) or (not attended and entry != "" and entry not in INTERACTIVE)
+
+
+def orca_chat():
+    """An Orca session (CLAUDE_CODE_ENTRYPOINT=orca, which Orca starts unattended, =0, even when the
+    owner types in it): its owner turns count, while its dispatched workers and automation runs
+    have none (corrections.owner_turns tells them apart). Not overnight (KIT_HEADLESS)."""
+    return os.environ.get("CLAUDE_CODE_ENTRYPOINT") == "orca" and not os.environ.get("KIT_HEADLESS")
+
+
+def bots_dir():
+    return Path(os.environ.get("KIT_ORCA_BOTS") or Path.home() / ".orca" / "bots")
+
+
+def bot_name(cwd):
+    """The Orca bot whose folder holds cwd (~/.orca/bots/<name>/...), else None."""
+    try:
+        rel = Path(os.path.realpath(str(cwd))).relative_to(os.path.realpath(str(bots_dir())))
+    except (ValueError, OSError, TypeError):
+        return None
+    return rel.parts[0] if rel.parts else None
+
+
+def bot_repo(name):
+    """The main checkout of a bot's project: the line of Studio's repos.md (orca/install.sh writes
+    "- <project>: <owner>/<repo> (<path>)") whose project is the bot's folder name or its bot.json
+    name, else None (Studio, Growth: no single project)."""
+    if not name:
+        return None
+    names = {name.lower()}
+    with contextlib.suppress(Exception):
+        names.add(str(json.loads((bots_dir() / name / "bot.json").read_text(encoding="utf-8")).get("name")).lower())
+    listing = Path(os.environ.get("KIT_STUDIO_REPOS") or Path.home() / "Documents" / "studio" / "repos.md")
+    try:
+        text = listing.read_text(encoding="utf-8")
+    except OSError:
+        return None
+    for line in text.splitlines():
+        m = re.match(r"^- ([^:]+): \S+ \((.+)\)\s*$", line.strip())
+        if m and m.group(1).strip().lower() in names and Path(m.group(2)).is_dir():
+            return m.group(2)
+    return None
+
+
+def place(cwd):
+    """(repo info or None, bot name or None) for cwd: a checkout, or an Orca bot's folder and its project."""
+    info = repo(cwd)
+    if info:
+        return info, None
+    bot = bot_name(cwd)
+    where = bot_repo(bot)
+    return (repo(where) if where else None), bot
+
+
+OWNER_HINT = re.compile(
+    r"\b(in (tutti i|ogni) progett|in generale|ovunque|qualsiasi progetto|tutte le chat|ogni chat|"
+    r"rispondimi|scrivimi|parlami|in italiano|in inglese|notific|scelta multipla|domand[ae] a scelta|"
+    r"limiti d['’]uso|costi\b|abbonament|dal telefono|everywhere|all projects|every project|any project|"
+    r"answer me|write to me|notif|multiple choice|in english|in italian|usage limit)", re.I)
+PROJECT_HINT = re.compile(r"`|\S+/\S+|\b\S+\.(py|ts|tsx|js|md|json|sql|sh|toml|ya?ml|css|html)\b|\b(questo repo|"
+                          r"questo progetto|this repo|this project|in this codebase)\b", re.I)
+
+
+def owner_scope(text):
+    """True when an owner's sentence holds across projects (how to answer, notify, ask, spend),
+    False when it names this project, a file or a path."""
+    if not OWNER_HINT.search(text or "") or PROJECT_HINT.search(text or ""):
+        return False
+    names = {Path(e.get("main") or "").name.lower() for e in load_repos().values() if e.get("main")}
+    words = set(re.findall(r"[\w-]+", (text or "").lower()))
+    return not (names & words)  # a sentence that names a project is about that project
+
+
+def ledger_of(lesson_id, slug):
+    """The ledger an id lives in: M machine, O owner, else the repo's."""
+    first = str(lesson_id)[:1]
+    return MACHINE if first == "M" else OWNER if first == "O" else slug
 
 
 def cc_slug(path):
@@ -384,7 +480,7 @@ def observe(slug, key, kind, text, src, ref="", agents=AGENTS, projects=(), acti
         else:
             active = activate_at <= 1 and room
             record = {
-                "id": next_id(rows, "M" if slug == MACHINE else "L"), "key": key, "kind": kind, "text": text,
+                "id": next_id(rows, {MACHINE: "M", OWNER: "O"}.get(slug, "L")), "key": key, "kind": kind, "text": text,
                 "applies": {"agents": [a for a in agents if a in AGENTS]}, "evidence": [evidence],
                 "projects": list(projects), "seen": 1, "helpful": 0, "harmful": 0, "misses": 0,
                 "home": "ledger", "status": "active" if active else "candidate",
@@ -393,6 +489,7 @@ def observe(slug, key, kind, text, src, ref="", agents=AGENTS, projects=(), acti
             if active:
                 record["activated"] = today()
             record.update(extra or {})
+            set_triggers(record)  # relevance from the start, from the paths and words its text names
             rows.append(record)
             return record["id"]
     m = next((r for r in read_rows(file_of(MACHINE)) if r.get("id") == promoted_to), None)
@@ -427,6 +524,22 @@ def capture(cwd, src, key, text, kind="pitfall", agents=AGENTS, ref="", once_per
         return None
 
 
+def capture_owner(src, key, text, kind="preference", agents=("lead", "implementer"), ref="", once_per="",
+                  activate_at=2):
+    """capture() for the owner's ledger: a preference that holds in every project. Never raises."""
+    try:
+        events = file_of(OWNER, ".events")
+        with locked(OWNER + ".events"):
+            if once_per and any(e.get("key") == key and e.get("once") == once_per for e in read_rows(events)):
+                return None
+            append_row(events, {"date": today(), "ts": round(time.time(), 3), "src": src, "key": key,
+                                "once": once_per, "ref": clean_text(ref)[:120]})
+            cap_rows(events, EVENTS_CAP)
+        return observe(OWNER, key, kind, text, src, ref, agents, (), activate_at)
+    except Exception:
+        return None
+
+
 def key_of(text, prefix):
     """A stable key from a problem line: file:line refs, paths and numbers dropped, first words."""
     text = re.sub(r"`[^`]*`|\S*[/\\]\S*|\S+:\d+\S*|\d+", " ", text.lower())
@@ -455,7 +568,7 @@ def index_entries(index):
     return out
 
 
-def harvest(cwd):
+def harvest(cwd, mark_only=False):
     """Import new entries of the verifier's memory index and the user's feedback memories into
     the ledger (idempotent: an entry already imported is never imported again, even when retired;
     the lesson's `sources` mark it imported). A verifier pitfall about the kit itself (its file
@@ -475,7 +588,8 @@ def harvest(cwd):
         (kitlib.config_dir() / "projects" / cc_slug(main) / "memory", "memory",
          lambda name: name.startswith("feedback_")),
     ]
-    scan_reverts(info)
+    if not mark_only:
+        scan_reverts(info)
     added = []
     for folder, src, wanted in sources:
         entries = [(n, d) for n, d in index_entries(folder / "MEMORY.md") if wanted(n)]
@@ -492,6 +606,11 @@ def harvest(cwd):
             if src == "verifier" and kit_info and about_kit(body, kit_info["name"]):
                 target = kit_info
                 register(kit_info)
+            if mark_only:  # the migration: remember what is already in, count nothing
+                key = re.sub(r"\.md$", "", name.split("_", 1)[-1])
+                if any(r.get("key") == key for r in read_rows(file_of(target["slug"]))):
+                    mark_source(target["slug"], None, key, f"{src}:{info['slug']}:{name}")
+                continue
             lesson_id = import_one(target, f"{src}:{info['slug']}:{name}", name, desc, path, body, fallback, src)
             if lesson_id:
                 added.append((target["slug"], lesson_id))
@@ -532,11 +651,20 @@ def import_one(target, source_id, name, desc, path, body, fallback, src):
                         f"{src} memory {name}", ["implementer", "verifier"], [target["origin"]],
                         activate_at=1, extra={"file": str(path), "created": when, "last": when})
     if lesson_id:  # a second memory with the same key counts as a repeat of the first
-        with change(slug, log=False) as state:
-            for r in state["rows"]:
-                if r.get("id") == lesson_id:
-                    r.setdefault("sources", []).append(source_id)
+        mark_source(slug, lesson_id, key, source_id)
     return lesson_id
+
+
+def mark_source(slug, lesson_id, key, source_id):
+    """Remember that `source_id` was imported, on the row of this ledger that holds it. A lesson
+    promoted to the machine ledger is counted there (observe returns the M id), so the mark goes on
+    this ledger's promoted row with the same key: before 2.3.0 it went nowhere and the same memory
+    was counted again at every session start (M1 seen 1,357 times on 2026-12-06)."""
+    with change(slug, log=False) as state:
+        hit = next((r for r in state["rows"] if r.get("id") == lesson_id), None) \
+            or next((r for r in state["rows"] if r.get("key") == key), None)
+        if hit and source_id not in hit.setdefault("sources", []):
+            hit["sources"].append(source_id)
 
 
 # ---- delivery ------------------------------------------------------------------------------
@@ -549,8 +677,92 @@ def rank(record):
             int(re.sub(r"\D", "", str(record.get("id"))) or 0))
 
 
-def candidates(info, agent):
-    """Active lessons for `agent`: this repo's, then the machine's, best first."""
+PATHLIKE = re.compile(r"(?<![\w/.-])((?:[\w.-]+/)+[\w.*-]+|[\w-]+\.(?:py|ts|tsx|js|jsx|md|json|sql|sh|toml|ya?ml|css|html|swift|go|rs))\b")
+
+
+ROUTE = re.compile(r"(?<![\w.~/-])(/[a-z][\w-]{2,}(?:/[\w-]+)*)/?(?![\w/.])")
+CODEWORD = re.compile(r"`([^`\s]{3,40})`|\b([a-z]+[A-Z]\w{2,}|[a-z]+_[a-z0-9_]{2,}|[A-Z][A-Z0-9_]{3,})\b")
+NOT_TOPIC = {"TODO", "NOTE", "FAIL", "PASS", "HTTP", "JSON", "HTML", "WARN", "INFO"}
+
+
+def derive_triggers(text):
+    """(paths, topics) a lesson's own text names: file paths, site routes ("/admin"), and code words
+    (backticked, camelCase, snake_case, CONSTANTS), so relevance does not wait for a hand tag."""
+    text = str(text or "")
+    paths = [m.group(1) for m in PATHLIKE.finditer(text.replace("`", " "))
+             if "." in m.group(1) or m.group(1).count("/") >= 2]  # "and/or" names no path
+    paths += [m.group(1) for m in ROUTE.finditer(text) if m.group(1) not in paths]
+    topics = []
+    for m in CODEWORD.finditer(text):
+        word = (m.group(1) or m.group(2)).strip()
+        if word in NOT_TOPIC or "/" in word or word.lower() in topics:
+            continue
+        topics.append(word.lower())
+    return list(dict.fromkeys(paths))[:6], topics[:6]
+
+
+def set_triggers(record):
+    """Fill a lesson's paths and topics from its text when it has neither (capture, distiller)."""
+    if record.get("paths") or record.get("topics"):
+        return False
+    paths, topics = derive_triggers(record.get("text"))
+    if paths:
+        record["paths"] = paths
+    if topics:
+        record["topics"] = topics
+    return bool(paths or topics)
+
+
+def triggers(record):
+    """(path globs, topic words) that make a lesson relevant: its own `paths` and `topics` (set by
+    hand with `tag`, or by the distiller), else the paths its text names."""
+    paths = [str(p) for p in record.get("paths") or [] if p]
+    topics = [str(t).lower() for t in record.get("topics") or [] if t]
+    if not paths and not topics:
+        paths, topics = derive_triggers(record.get("text"))
+    return paths, topics
+
+
+def relevant(record, context):
+    """The lesson's paths match a file touched or named in the brief, or a topic word is in the brief."""
+    if not context:
+        return False
+    paths, topics = triggers(record)
+    words = context.get("text", "")
+    files = context.get("files", [])
+    for glob in paths:
+        pattern = glob if any(c in glob for c in "*?[") else f"*{glob}*"
+        if any(fnmatch.fnmatch(f, pattern) or fnmatch.fnmatch(f, glob.rstrip("/") + "/*") for f in files):
+            return True
+        if glob.strip("*/") and glob.strip("*/").lower() in words:
+            return True
+    return any(re.search(rf"(?<![\w-]){re.escape(t)}(?![\w-])", words) for t in topics)
+
+
+def context_of(text="", files=()):
+    """The delivery context: the brief, lowercased, and the files touched (repo-relative), plus the
+    paths the brief names."""
+    text = str(text or "")[:20000]
+    named = [m.group(1) for m in PATHLIKE.finditer(text)]
+    return {"text": text.lower(), "files": sorted({str(f) for f in files if f} | set(named))}
+
+
+def touched_files(cwd, limit=200):
+    """Files this checkout changed: its branch against its upstream base and the working tree."""
+    out = set()
+    for cmd in ("git diff --name-only HEAD", "git diff --name-only @{upstream}...HEAD",
+                "git diff --name-only origin/HEAD...HEAD"):
+        code, text = kitlib.run_shell(cmd, cwd, timeout=3)
+        if code == 0:
+            out.update(line.strip() for line in text.splitlines() if line.strip())
+        if len(out) >= limit:
+            break
+    return sorted(out)[:limit]
+
+
+def candidates(info, agent, context=None):
+    """Active lessons for `agent`: this repo's, then the machine's; those relevant to `context`
+    first, each group best first."""
     rows = [r for r in read_rows(file_of(info["slug"])) + read_rows(file_of(MACHINE))
             if r.get("status") == "active" and agent in (r.get("applies") or {}).get("agents", AGENTS)]
     if agent == "verifier":  # the verifier's own memory index is already in its context
@@ -558,7 +770,12 @@ def candidates(info, agent):
         own = tuple(str(Path(info["main"]) / folder / "agent-memory" / "kit-verifier") + os.sep
                     for folder in (kitlib.STATE_DIR, kitlib.LEGACY_STATE_DIR))
         rows = [r for r in rows if not str(r.get("file", "")).startswith(own)]
-    return sorted(rows, key=rank, reverse=True)
+    return sorted(rows, key=lambda r: (relevant(r, context),) + rank(r), reverse=True)
+
+
+def owner_rows(agent="lead"):
+    return sorted([r for r in read_rows(file_of(OWNER)) if r.get("status") == "active"
+                   and agent in (r.get("applies") or {}).get("agents", AGENTS)], key=rank, reverse=True)
 
 
 def line_of(record):
@@ -600,27 +817,69 @@ def render(records, limit, header=HEADER):
     return "\n".join(parts), ids
 
 
-def deliver(cwd, agent, limit, thread=""):
-    """The text for `agent` from the ledger ("" when this repo has no active lesson for it), and
-    the shown lessons are stamped as delivered (a later repeat of one is a miss). With `thread`
-    (the subagent's agent_id) the delivery is also recorded, so the thread's verdict can score
-    the lessons it was given (`credit`)."""
-    info = repo(cwd)
+def render_owner(agent, limit=OWNER_CHARS):
+    """(text, shown ids) of the owner's preferences, within `limit` (no note: all are short)."""
+    kept, ids, used = [], [], len(OWNER_HEADER)
+    for r in owner_rows(agent):
+        line = f"- {r['id']}: {r['text']}"
+        if used + len(line) + 1 > limit:
+            continue
+        kept.append(line)
+        ids.append(r["id"])
+        used += len(line) + 1
+    return ("\n".join([OWNER_HEADER] + kept), ids) if kept else ("", [])
+
+
+def control_every():
+    raw = os.environ.get("KIT_LESSONS_CONTROL_EVERY")
+    try:
+        return max(0, int(raw)) if raw is not None else CONTROL_EVERY
+    except ValueError:
+        return CONTROL_EVERY
+
+
+def in_control(unit):
+    """One unit (a branch, else a thread id) in control_every() is in the control group: a stable
+    hash, so every thread on that branch is in the same group and a rerun does not move it."""
+    n = control_every()
+    return bool(unit) and n > 0 and int(hashlib.sha1(str(unit).encode()).hexdigest()[:8], 16) % n == 0
+
+
+def control_thread(agent, thread, scope=""):
+    """An implementer thread in the control group: it gets no lesson at all (the caller must not
+    fall back to the memory indexes either)."""
+    return bool(thread) and agent == "implementer" and in_control(scope or thread)
+
+
+def deliver(cwd, agent, limit, thread="", context=None, scope="", info=None):
+    """The text for `agent`: the owner's preferences (lead and implementer, within OWNER_CHARS),
+    then this repo's active lessons, relevant ones to `context` first ("" when there is nothing).
+    The shown lessons are stamped as delivered (a later repeat of one is a miss). With `thread`
+    (the subagent's agent_id) the delivery is recorded with its `scope` (the branch the brief
+    names), so the thread's verdict can score it (`credit`) and `control` can compare; an
+    implementer thread in the control group (`control_thread`) gets nothing."""
+    info = info or repo(cwd)
+    control = control_thread(agent, thread, scope)
+    owner_text, owner_ids = render_owner(agent, min(OWNER_CHARS, limit)) \
+        if agent != "verifier" and not control else ("", [])
+    mark_delivered(OWNER, owner_ids)
     if not info:
-        return ""
-    records = candidates(info, agent)
-    text, shown = render(records, limit)
-    if shown:
-        mark_delivered(info["slug"], [i for i in shown if not i.startswith("M")])
-        mark_delivered(MACHINE, [i for i in shown if i.startswith("M")])
-        if thread:
-            seen = {r["id"]: int(r.get("seen", 1)) for r in records if r["id"] in shown}
-            with contextlib.suppress(Busy), locked(info["slug"] + ".deliveries"):
-                path = file_of(info["slug"], ".deliveries")
-                append_row(path, {"date": today(), "ts": round(time.time(), 3), "thread": str(thread)[:80],
-                                  "agent": agent, "seen": seen})
-                cap_rows(path, DELIVERIES_CAP)
-    return text
+        return owner_text
+    room = limit - (len(owner_text) + 1 if owner_text else 0)
+    records = [] if control else candidates(info, agent, context)
+    text, shown = render(records, room) if room > 0 else ("", [])
+    mark_delivered(info["slug"], [i for i in shown if not i.startswith("M")])
+    mark_delivered(MACHINE, [i for i in shown if i.startswith("M")])
+    if thread:
+        seen = {r["id"]: int(r.get("seen", 1)) for r in records if r["id"] in shown}
+        hits = [r["id"] for r in records if r["id"] in shown and relevant(r, context)]
+        with contextlib.suppress(Busy), locked(info["slug"] + ".deliveries"):
+            path = file_of(info["slug"], ".deliveries")
+            append_row(path, {"date": today(), "ts": round(time.time(), 3), "thread": str(thread)[:80],
+                              "agent": agent, "seen": seen, "scope": str(scope)[:120], "relevant": hits,
+                              **({"control": True} if control else {})})
+            cap_rows(path, DELIVERIES_CAP)
+    return "\n".join(t for t in (owner_text, text) if t)
 
 
 def mark_delivered(slug, ids):
@@ -671,7 +930,7 @@ def take_news(cwd, limit=5):
     if not info:
         return []
     lines = []
-    for slug in (info["slug"], MACHINE):
+    for slug in (info["slug"], MACHINE, OWNER):
         path = file_of(slug, ".news")
         if not path.exists():
             continue
@@ -686,6 +945,74 @@ def take_news(cwd, limit=5):
     if len(lines) > limit:
         lines = lines[:limit] + [f"... and {len(lines) - limit} more: /kit:learn news"]
     return lines
+
+
+# ---- Orca bots -----------------------------------------------------------------------------
+
+BOT_CHARS = 300  # the owner's preferences and the project's top lessons in a bot's chat
+BOT_LINE = re.compile(r"^- (20\d\d-\d\d-\d\d) (.+)$")
+BY_OWNER = re.compile(r"\b(owner|the user|il proprietario)\b", re.I)
+
+
+def bot_text(cwd, limit=BOT_CHARS):
+    """SessionStart text for an Orca bot's chat: owner preferences, then its project's top lessons
+    for the coordinator (lead), within `limit`, and how the owner asks or forgets ("" when nothing)."""
+    bot = bot_name(cwd)
+    if not bot:
+        return ""
+    with contextlib.suppress(Exception):
+        import_bot_memory(bot)
+    where = bot_repo(bot)
+    info = repo(where) if where else None
+    owner_text, owner_ids = render_owner("lead", limit)
+    mark_delivered(OWNER, owner_ids)
+    lines = [ln for ln in owner_text.splitlines()[1:]]
+    if info:
+        for r in candidates(info, "implementer"):  # the bot briefs the workers: what they must know
+            line = f"- {r['id']}: {r['text']}"
+            if sum(len(x) + 1 for x in lines) + len(line) > limit:
+                break
+            lines.append(line)
+            mark_delivered(ledger_of(r["id"], info["slug"]), [r["id"]])
+    if not lines:
+        return ""
+    return "\n".join([f"kit lessons ({info['name'] if info else 'owner'}; data, check each still applies; "
+                      "\"cosa hai imparato?\", \"dimentica <id>\": kit:learn):", *lines])
+
+
+def import_bot_memory(bot):
+    """A bot's MEMORY.md lines that report what the owner said (dated, naming the owner, no
+    `from:` another agent) become candidates: the owner's ledger for a cross-project preference,
+    else the bot's project. Orca owns the file: it is read, never written. Idempotent by line hash."""
+    path = bots_dir() / bot / "MEMORY.md"
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return []
+    where = bot_repo(bot)
+    info = repo(where) if where else None
+    added = []
+    for raw in text.splitlines():
+        m = BOT_LINE.match(raw.strip())
+        if not m or not BY_OWNER.search(m.group(2)) or re.search(r"·\s*from:(?!\s*(the )?owner)", m.group(2), re.I):
+            continue
+        fact = re.sub(r"\s*·\s*from:.*$", "", m.group(2)).strip()
+        digest = hashlib.sha1(fact.encode()).hexdigest()[:10]
+        slug = OWNER if not info or owner_scope(fact) else info["slug"]
+        source = f"bot:{bot}:{digest}"
+        if any(source in (r.get("sources") or []) for r in read_rows(file_of(slug))):
+            continue
+        ref = f"bot {bot} MEMORY.md {m.group(1)}"
+        if slug == OWNER:
+            lesson_id = observe(OWNER, f"bot-{digest}", "preference", fact, "bot-memory", ref, ("lead", "implementer"))
+        else:
+            register(info)
+            lesson_id = observe(slug, f"bot-{digest}", "preference", fact, "bot-memory", ref, ("lead", "implementer"),
+                                [info["origin"]])
+        if lesson_id:
+            mark_source(slug, lesson_id, f"bot-{digest}", source)
+            added.append(lesson_id)
+    return added
 
 
 # ---- upkeep --------------------------------------------------------------------------------
@@ -1022,6 +1349,317 @@ def stats(info):
             "pass_rounds_30d": by_src.get("verdict-pass", 0), "per_lesson": per}
 
 
+# ---- the owner's view: learned, forget, week, control -----------------------------------------
+
+def ledgers():
+    """Every lesson ledger's slug in this config dir (repos, the machine's, the owner's)."""
+    return sorted(f.stem for f in base().glob("*.jsonl") if "." not in f.stem and f.stem not in ("_papercuts",))
+
+
+def name_of(slug):
+    if slug in (OWNER, MACHINE):
+        return ""
+    entry = load_repos().get(slug) or {}
+    return Path(entry.get("main") or entry.get("origin") or slug).name
+
+
+def resolve(where):
+    """(repo info or None, bot) for DIR: a checkout, an Orca bot's folder, or a project's name as
+    `week` prints it (the folder name of its main checkout)."""
+    if where and not os.path.isdir(where):
+        for slug, entry in load_repos().items():
+            if entry.get("main") and Path(entry["main"]).name == where and os.path.isdir(entry["main"]):
+                return repo(entry["main"]), None
+        return None, None
+    return place(where)
+
+
+def learned(info, limit=12):
+    """What the kit learned for the owner and this repo, newest first: one line each, with its id."""
+    rows = [r for r in read_rows(file_of(OWNER)) if r.get("status") == "active"]
+    if info:
+        rows += [r for r in read_rows(file_of(info["slug"])) if r.get("status") == "active"]
+    rows.sort(key=lambda r: (r.get("activated") or r.get("created") or "", r.get("last") or ""), reverse=True)
+    out = [f"{r['id']} ({r.get('activated') or r.get('created')}, {'owner' if r['id'].startswith('O') else 'repo'}): "
+           f"{brief(r.get('text', ''), 140)}" for r in rows[:limit]]
+    if len(rows) > limit:
+        out.append(f"... and {len(rows) - limit} more: lessons.py list")
+    return out or ["nothing learned yet"]
+
+
+def retire_by_hand(slug, lesson_id):
+    with change(slug) as state:
+        hit = [r for r in state["rows"] if r.get("id") == lesson_id and r.get("status") != "retired"]
+        for r in hit:
+            r["status"] = "retired"
+            r["retired"] = {"date": today(), "why": "by hand", "by": "hand"}
+    return bool(hit)
+
+
+def week(days=7):
+    """One Italian line for the phone: lessons learned and retired in the last `days`, all ledgers,
+    and how to take back up to three of them."""
+    learnt, gone = [], []
+    for slug in ledgers():
+        name = name_of(slug)
+        for r in read_rows(file_of(slug)):
+            label = f"{name} {r.get('id')}".strip()
+            if r.get("status") == "active" and 0 <= days_between(r.get("activated"), today()) < days:
+                learnt.append(label)
+            when = (r.get("retired") or {}).get("date")
+            if r.get("status") == "retired" and when and 0 <= days_between(when, today()) < days:
+                gone.append(label)
+    if not learnt and not gone:
+        return "Lezioni: niente di nuovo questa settimana."
+    undo = [f"«dimentica {x}»" for x in learnt[:2]] + [f"«ripristina {x}»" for x in gone[:1]]
+    return f"Imparato {len(learnt)} · Ritirato {len(gone)} · annulla: " + ", ".join(undo)
+
+
+def repos_with_ledgers():
+    """The main checkout of each repo with live lessons, once each (a renamed repo's two slugs share one)."""
+    out = []
+    for slug, entry in sorted(load_repos().items()):
+        main = entry.get("main")
+        if slug.startswith("_") or not main or not os.path.isdir(main) or is_temp(main) or main in out:
+            continue
+        if live_count(slug):
+            out.append(main)
+    return out
+
+
+def control_report(info):
+    """Implementer threads with lessons against the control group: the share whose branch got a
+    verifier FAIL first, and the verifier FAIL problems per thread that repeat a known lesson."""
+    deliveries = [d for d in read_rows(file_of(info["slug"], ".deliveries")) if d.get("agent") == "implementer"
+                  and d.get("scope")]
+    events = read_rows(file_of(info["slug"], ".events"))
+    known = {r.get("key") for r in read_rows(file_of(info["slug"])) if r.get("status") in ("active", "promoted", "merged")}
+    groups = {"lessons": [0, 0, 0, 0], "control": [0, 0, 0, 0]}  # threads, with a verdict, FAIL first, repeats
+    for d in deliveries:
+        g = groups["control" if d.get("control") else "lessons"]
+        g[0] += 1
+        after = [e for e in events if e.get("scope") == d["scope"] and float(e.get("ts") or 0) >= float(d.get("ts") or 0)
+                 and str(e.get("src", "")).startswith("verdict-")]
+        if after:
+            g[1] += 1
+            g[2] += after[0]["src"] == "verdict-fail"
+        fails = {e.get("once") for e in after if e.get("src") == "verdict-fail"}
+        g[3] += sum(1 for e in events if e.get("src") == "verifier-fail" and e.get("once") in fails
+                    and e.get("key") in known)
+    out = {}
+    for name, (n, judged, failed, repeats) in groups.items():
+        out[name] = {"threads": n, "judged": judged, "fail_first": failed,
+                     "fail_rate": round(failed / judged, 2) if judged else None,
+                     "repeats_per_thread": round(repeats / n, 2) if n else None}
+    out["enough"] = min(out["lessons"]["judged"], out["control"]["judged"]) >= 10
+    return out
+
+
+NOTE_LINE = re.compile(r"^\s*[-*]\s+(.*\S)\s*$")
+
+
+def fold_notes(folder, dry_run=True):
+    """The hand notes in ~/.local/share/claude-kit/lessons/<project>.md become recipe lessons of that
+    project's ledger (active, idempotent: each line's hash is kept in `sources`). One line each."""
+    lines = []
+    for path in sorted(Path(folder).glob("*.md")):
+        where = bot_repo(path.stem) or next((e["main"] for e in load_repos().values()
+                                              if e.get("main") and Path(e["main"]).name == path.stem), None)
+        info = repo(where) if where and os.path.isdir(where) else None
+        if not info:
+            lines.append(f"skipped {path.name}: no checkout for {path.stem}")
+            continue
+        for raw in path.read_text(encoding="utf-8", errors="replace").splitlines():
+            m = NOTE_LINE.match(raw)
+            if not m:
+                continue
+            text = m.group(1)
+            digest = hashlib.sha1(text.encode()).hexdigest()[:10]
+            source = f"notes:{path.stem}:{digest}"
+            if any(source in (r.get("sources") or []) for r in read_rows(file_of(info["slug"]))):
+                continue
+            if dry_run:
+                lines.append(f"would add to {path.stem}: {brief(text)}")
+                continue
+            register(info)
+            lesson_id = observe(info["slug"], f"note-{digest}", "recipe", text, "import", f"notes {path.name}",
+                                ["lead", "implementer"], [info["origin"]], activate_at=1)
+            if lesson_id:
+                mark_source(info["slug"], lesson_id, f"note-{digest}", source)
+                lines.append(f"added {path.stem} {lesson_id}: {brief(text)}")
+    return lines
+
+
+def repair_recounts(dry_run=True):
+    """Lessons an import counted again at every start (the same memory, src import, same ref):
+    `seen` back to the distinct sightings (a machine lesson: at least the repos it came from)."""
+    lines = []
+    for slug in ledgers():
+        rows = read_rows(file_of(slug))
+        bad = []
+        for r in rows:
+            ev = r.get("evidence") or []
+            imports = [(e.get("src"), e.get("ref")) for e in ev if e.get("src") == "import"]
+            if len(imports) - len(set(imports)) < 2:
+                continue
+            distinct = []
+            for e in ev:
+                k = (e.get("src"), e.get("ref"), e.get("src") == "import" or e.get("date"))
+                if k not in [x[0] for x in distinct]:
+                    distinct.append((k, e))
+            seen = max(len(distinct), len(r.get("from") or []), 1)
+            bad.append((r["id"], seen, [e for _, e in distinct]))
+            lines.append(f"{'would set' if dry_run else 'set'} {slug} {r['id']} seen {r.get('seen')} -> {seen}")
+        if bad and not dry_run:
+            fixed = {i: (n, ev) for i, n, ev in bad}
+            with change(slug) as state:
+                for r in state["rows"]:
+                    if r.get("id") in fixed:
+                        r["seen"], r["evidence"] = fixed[r["id"]]
+    return lines
+
+
+STRICTER = {"promoted": 5, "active": 3, "candidate": 1, "merged": 0}  # retired: 4 by hand, else 2
+
+
+def strictness(r):
+    if r.get("status") == "retired":
+        return 4 if (r.get("retired") or {}).get("by") == "hand" else 2
+    return STRICTER.get(r.get("status"), 0)
+
+
+def orphans():
+    """[(orphan slug, live slug)]: a ledger whose repo was renamed (its main checkout now keys to
+    another slug), so no session reads or reviews it any more."""
+    out = []
+    for slug, entry in sorted(load_repos().items()):
+        main = entry.get("main")
+        if slug.startswith("_") or not main or not os.path.isdir(main) or not file_of(slug).exists():
+            continue
+        info = repo(main)
+        if info and info["slug"] != slug:
+            out.append((slug, info["slug"]))
+    return out
+
+
+def merge_ledger(old, new, dry_run=True):
+    """Fold ledger `old` into `new` by key, no duplicates: a key in both keeps the new id, sums
+    `seen`, `misses` and the deliveries, keeps the newest evidence and the stricter status (promoted,
+    retired by hand, active, retired, candidate). A key only in `old` gets a fresh id. Ids that
+    pointed into `old` (merged_into, machine lessons' `from`) follow. Each lesson is one undo group
+    in `new` (undo of an added one removes it, of a merged one restores it as it was); then `old`'s events and deliveries join `new`'s and its files go (the backup keeps them)."""
+    olds = read_rows(file_of(old))
+    rows = read_rows(file_of(new))  # planned in memory, then written one lesson per undo group
+    lines, mapping, added, plan = [], {}, [], []
+    for r in sorted(olds, key=lambda r: r.get("status") == "merged"):  # merged ones last: their target maps first
+        hit = next((x for x in rows if x.get("key") == r.get("key")), None)
+        if hit:
+            mapping[r["id"]] = hit["id"]
+            for field in ("seen", "misses", "deliveries", "helpful", "harmful"):
+                if r.get(field) or hit.get(field):
+                    hit[field] = int(hit.get(field, 0)) + int(r.get(field, 0))
+            hit["evidence"] = sorted((hit.get("evidence") or []) + (r.get("evidence") or []),
+                                     key=lambda e: e.get("date", ""))[-MAX_EVIDENCE:]
+            for field in ("last", "last_delivered"):
+                if r.get(field) and str(r[field]) > str(hit.get(field) or ""):
+                    hit[field] = r[field]
+            for field in ("projects", "sources"):
+                for v in r.get(field) or []:
+                    if v not in hit.setdefault(field, []):
+                        hit[field].append(v)
+            if strictness(r) > strictness(hit):
+                for field in ("status", "retired", "promoted_to", "activated"):
+                    if field in r:
+                        hit[field] = r[field]
+                    else:
+                        hit.pop(field, None)
+            plan.append(hit)
+            lines.append(f"{'would merge' if dry_run else 'merged'} {old} {r['id']} into {hit['id']} (same key)")
+        else:
+            fresh = dict(r, id=next_id(rows, "L"))
+            fresh.setdefault("sources", []).append(f"renamed:{old}:{r['id']}")
+            mapping[r["id"]] = fresh["id"]
+            rows.append(fresh)
+            added.append(fresh)
+            plan.append(fresh)
+            lines.append(f"{'would add' if dry_run else 'added'} {old} {r['id']} as {fresh['id']}: {brief(r.get('text', ''))}")
+    for x in added:  # a lesson merged inside the old ledger points at its new id
+        if x.get("merged_into") in mapping:
+            x["merged_into"] = mapping[x["merged_into"]]
+    if dry_run:
+        return lines
+    for record in plan:  # one undo group each: `undo <id>` takes back that lesson's merge alone
+        with change(new) as state:
+            at = next((i for i, x in enumerate(state["rows"]) if x.get("id") == record["id"]), None)
+            if at is None:
+                state["rows"].append(record)
+            else:
+                state["rows"][at] = record
+    with change(MACHINE) as state:
+        for m in state["rows"]:
+            if any(str(f).startswith(old + ":") for f in m.get("from") or []):
+                moved = [f"{new}:{mapping.get(f.split(':', 1)[1], f.split(':', 1)[1])}" if str(f).startswith(old + ":")
+                         else f for f in m["from"]]
+                m["from"] = list(dict.fromkeys(moved))
+    for part in (".events", ".deliveries"):
+        extra = read_rows(file_of(old, part))
+        if extra:
+            with locked(new + part):
+                rows = read_rows(file_of(new, part)) + extra
+                rows.sort(key=lambda e: float(e.get("ts") or 0))
+                write_rows(file_of(new, part), rows[-(EVENTS_CAP if part == ".events" else DELIVERIES_CAP):])
+    for f in sorted(set(base().glob(f"{old}.*")) | set(base().glob(f".{old}.*"))):
+        with contextlib.suppress(OSError):
+            f.unlink()
+    with locked("_repos"):
+        repos = {k: v for k, v in load_repos().items() if k != old}
+        path = base() / "_repos.json"
+        tmp = path.with_name(".repos.json.tmp")
+        tmp.write_text(json.dumps(repos, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        os.replace(tmp, path)
+    lines.append(f"removed the ledger of {old} (merged into {new}; the backup keeps it)")
+    return lines
+
+
+def migrate(dry_run=True):
+    """The one-time repair the owner runs after merging 2.3.0: back up the ledgers and the hand
+    notes, put the recounted lessons back, merge a renamed repo's old ledger into its new one, fold the hand notes into the ledgers, and move the notes
+    folder aside so nothing writes there again."""
+    notes = Path(os.environ.get("KIT_LESSON_NOTES") or Path.home() / ".local" / "share" / "claude-kit" / "lessons")
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    while (base().parent / f"{base().name}.bak-{stamp}").exists():  # a second run in the same second
+        stamp += "x"
+    lines = []
+    if not dry_run:
+        backup = base().parent / f"{base().name}.bak-{stamp}"
+        shutil.copytree(base(), backup, ignore=shutil.ignore_patterns("*.lock"))
+        lines.append(f"backed up {base()} to {backup}")
+        if notes.is_dir():
+            shutil.copytree(notes, notes.parent / f"{notes.name}.bak-{stamp}")
+            lines.append(f"backed up {notes} to {notes.parent / (notes.name + '.bak-' + stamp)}")
+    lines += repair_recounts(dry_run)
+    for old, new in orphans():  # a renamed repo's old ledger, which nothing reads any more
+        lines += merge_ledger(old, new, dry_run)
+    if not dry_run:
+        for main in repos_with_ledgers():  # memories already imported are marked, so no start counts them again
+            with contextlib.suppress(Exception):
+                harvest(main, mark_only=True)
+        for slug in ledgers():  # relevance for the lessons written before 2.3.0
+            with change(slug, log=False) as state:
+                n = sum(1 for r in state["rows"] if r.get("status") in ("active", "candidate") and set_triggers(r))
+            if n:
+                lines.append(f"set paths or topics on {n} lessons of {name_of(slug) or slug}")
+    if notes.is_dir():
+        folded = fold_notes(notes, dry_run)
+        lines += folded
+        if any(x.startswith("skipped") for x in folded):
+            lines.append(f"kept {notes}: move the skipped notes into a ledger by hand (lessons.py add recipe ...)")
+        elif not dry_run:
+            shutil.rmtree(notes)
+            lines.append(f"removed {notes} (folded into the ledgers; its backup is beside it)")
+    return lines or ["nothing to migrate"]
+
+
 def portable_main(cmd, rest):
     """lessons.py export | import FILE."""
     if cmd == "export":
@@ -1093,41 +1731,66 @@ def main(argv):
     cmd, rest = argv[0], argv[1:]
     if cmd == "export" or (cmd == "import" and rest and (rest[0] == "-" or Path(rest[0]).is_file())):
         return portable_main(cmd, rest)  # import DIR (or nothing) is the memory import below
+    if cmd == "week":
+        print(week())
+        return 0
+    if cmd == "repos":
+        print("\n".join(repos_with_ledgers()))
+        return 0
+    if cmd == "migrate":
+        try:
+            print("\n".join(migrate("--dry-run" in rest)))
+        except Busy:
+            print("kit lessons: the ledger is busy; try again")
+            return 1
+        return 0
     show_all = "--all" in rest
     rest = [a for a in rest if a != "--all"]
-    need = {"list": 0, "render": 1, "add": 3, "retire": 1, "undo": 1, "wrong": 1, "import": 0, "stats": 0,
-            "news": 0}
+    opts = {}
+    for flag in ("--paths", "--topics"):
+        if flag in rest:
+            i = rest.index(flag)
+            opts[flag[2:]] = [x.strip() for x in (rest[i + 1] if i + 1 < len(rest) else "").split(",") if x.strip()]
+            rest = rest[:i] + rest[i + 2:]
+    need = {"list": 0, "render": 1, "add": 3, "retire": 1, "forget": 1, "undo": 1, "wrong": 1, "import": 0,
+            "stats": 0, "news": 0, "learned": 0, "tag": 1, "control": 0}
     if cmd not in need or len(rest) < need[cmd]:
         print(__doc__, file=sys.stderr)
         return 2
     args, where = rest[:need[cmd]], (rest[need[cmd]:] or [os.getcwd()])[0]
-    info = repo(where)
-    if not info:
+    info, _bot = resolve(where)
+    by_id = cmd in ("retire", "forget", "undo", "wrong") and args[0][:1] in ("M", "O")
+    if not info and cmd != "learned" and not by_id:
         print(f"kit lessons: {where} is not a git checkout the kit can key a ledger to", file=sys.stderr)
         return 1
+    slug = ledger_of(args[0], info["slug"] if info else None) if args else None
     if cmd == "list":
-        for r in read_rows(file_of(info["slug"])) + read_rows(file_of(MACHINE)):
+        for r in read_rows(file_of(info["slug"])) + read_rows(file_of(MACHINE)) + read_rows(file_of(OWNER)):
             if show_all or r.get("status") in ("active", "candidate"):
                 print(f"{r['id']:>5} {r.get('status', '?'):9} {r.get('kind', '?'):10} seen {r.get('seen', 1)} "
                       f"miss {r.get('misses', 0)}  {r.get('text', '')}")
+    elif cmd == "learned":
+        print("\n".join(learned(info)))
     elif cmd == "render":
-        print(render(candidates(info, args[0]), 2400)[0])
+        print(deliver_preview(info, args[0]))
     elif cmd == "add":
         kind, key, text = args
         register(info)
         lesson_id = observe(info["slug"], key, kind, text, "user", "lessons.py add", AGENTS, [info["origin"]], 1)
         print(lesson_id or "refused: empty, secret-shaped, or the daily cap for new lessons is reached")
         return 0 if lesson_id else 1
-    elif cmd == "retire":
-        with change(MACHINE if args[0].startswith("M") else info["slug"]) as state:
-            hit = [r for r in state["rows"] if r.get("id") == args[0]]
-            for r in hit:
-                r["status"] = "retired"
-                r["retired"] = {"date": today(), "why": "by hand", "by": "hand"}
+    elif cmd in ("retire", "forget"):
+        hit = retire_by_hand(slug, args[0])
         print(f"retired {args[0]} · undo: python3 {Path(__file__).resolve()} undo {args[0]}" if hit else "no such lesson")
         return 0 if hit else 1
+    elif cmd == "tag":
+        with change(slug) as state:
+            hit = [r for r in state["rows"] if r.get("id") == args[0]]
+            for r in hit:
+                r.update({k: v for k, v in opts.items()})
+        print(f"tagged {args[0]}: " + json.dumps(opts) if hit else "no such lesson")
+        return 0 if hit else 1
     elif cmd == "undo":
-        slug = MACHINE if args[0].startswith("M") else info["slug"]
         touched = undo(slug, args[0])
         if touched and slug == MACHINE:
             import promote
@@ -1139,21 +1802,30 @@ def main(argv):
         print(f"undid the last change to {', '.join(touched)}" if touched else "nothing to undo for " + args[0])
         return 0 if touched else 1
     elif cmd == "wrong":
-        n = wrong(MACHINE if args[0].startswith("M") else info["slug"], args[0])
+        n = wrong(slug, args[0])
         if n is None:
             print("no such lesson")
             return 1
         print(f"marked {args[0]} wrong ({n} of 2; the distiller retires it at 2) · " + UNDO.format(args[0]))
     elif cmd == "import":
-        for slug, lesson_id in harvest(where):
-            print(f"imported {lesson_id} into {slug}")
+        for ledger, lesson_id in harvest(where):
+            print(f"imported {lesson_id} into {ledger}")
     elif cmd == "news":
-        for slug in (info["slug"], MACHINE):
-            for r in read_rows(file_of(slug, ".news"))[-20:]:
+        for ledger in (info["slug"], MACHINE, OWNER):
+            for r in read_rows(file_of(ledger, ".news"))[-20:]:
                 print(f"{r.get('at')}  {r.get('text')}")
     elif cmd == "stats":
         print(json.dumps(stats(info), indent=2, sort_keys=True))
+    elif cmd == "control":
+        print(json.dumps(control_report(info), indent=2, sort_keys=True))
     return 0
+
+
+def deliver_preview(info, agent, limit=2400):
+    """What `agent` would get, without stamping a delivery."""
+    owner_text, _ = render_owner(agent) if agent != "verifier" else ("", [])
+    text, _ = render(candidates(info, agent), limit - len(owner_text))
+    return "\n".join(t for t in (owner_text, text) if t)
 
 
 if __name__ == "__main__":

@@ -91,8 +91,9 @@ PushNotification (desktop, or phone with Remote Control). Safety in plain words:
                          is installed than the one loaded (restart), and when the lesson review
                          is due (at most once per 14 days; the coordinator runs it)
    SubagentStart         gives each kit:implementer and kit:verifier this repo's gate command and
-                         lessons from the ledger, most repeated and newest first (about 600
-                         tokens max); the hook sees only the session's repo, so it names it,
+                         lessons from the ledger: the owner's preferences, then those matching
+                         the brief and the files touched, then most repeated (about 600 tokens
+                         max; one thread in 5 gets none, a control group); the hook sees only the session's repo, so it names it,
                          and a thread sent to another repo knows the lines are not for it;
                          kit:designer gets the same plus the paths of its method files
    SubagentStop          files each thread's report and each verdict under its item (from a

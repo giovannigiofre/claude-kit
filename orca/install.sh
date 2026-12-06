@@ -6,7 +6,7 @@ set -e
 HERE=$(cd "$(dirname "$0")" && pwd)
 D="$HOME/.local/share/claude-kit"; S="$HOME/Documents/studio"; KIT="${KIT_REPO:-$HOME/Documents/repositories/claude-kit}"
 [ "$1" = --dry-run ] && { echo "agents -> ~/.claude/agents; studio -> $S/.claude/skills, $S/CLAUDE.md, $S/repos.md; state -> $D"; exit 0; }
-mkdir -p "$HOME/.claude/agents" "$D/bin" "$D/lessons" "$S/.claude/skills"
+mkdir -p "$HOME/.claude/agents" "$D/bin" "$S/.claude/skills"
 cp "$HERE"/agents/*.md "$HOME/.claude/agents/"
 # The designer moved into the kit plugin as kit:designer: remove the old copy this script put there.
 A="$HOME/.claude/agents/designer.md"; [ -f "$A" ] && grep -q "dispatched for one page" "$A" && rm "$A"
@@ -21,5 +21,5 @@ cp -R "$HERE"/studio/skills/. "$S/.claude/skills/"; cp "$HERE/studio/CLAUDE.md" 
 [ -e "$D/main/.git" ] || git -C "$KIT" worktree add -q --detach "$D/main" origin/main
 # First install only: state from Omnigent. Never overwrites what is already here.
 if [ -d "$HOME/.omnigent/seo-growth" ] && [ ! -d "$D/seo-growth" ]; then cp -Rp "$HOME/.omnigent/seo-growth" "$D/seo-growth"; fi
-for f in "$HOME"/.omnigent/lessons/*.md; do [ -f "$f" ] && [ ! -e "$D/lessons/$(basename "$f")" ] && cp -p "$f" "$D/lessons/" || true; done
+# Lessons live in the kit's ledger (~/.claude/kit-lessons); the old notes folder is folded by `lessons.py migrate`.
 echo "installed: $(ls "$HERE"/agents | wc -l | tr -d ' ') agents, Studio, $D"
