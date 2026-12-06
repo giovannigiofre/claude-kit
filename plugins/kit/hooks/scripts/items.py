@@ -875,6 +875,12 @@ def records_header(path):
             "item touches, then tell the owner it is done:")
 
 
+# The commands that add to the board or rewrite it; in Orca mode (kitlib.orca_mode) the project's
+# Orca bot keeps the items, so these are refused there. Reading, logging on an item that exists,
+# and archiving one (`done`, when the bot moves the board's items over) still work.
+ORCA_REFUSED = ("new", "tidy", "hold")
+
+
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     if not argv or argv[0] in ("-h", "--help"):
@@ -899,6 +905,11 @@ def main(argv=None):
             return sys.stdin.read()
         return Path(arg).read_text(encoding="utf-8") if arg else ""
 
+    if cmd in ORCA_REFUSED and kitlib.orca_mode(kitlib.load_config(root)[0]):
+        print(f"items: {cmd} writes the kit's board, and this project is in Orca mode (kit.json lead.coordinator "
+              "\"orca\", started by Orca): its Orca bot keeps the items. Make an Orca item instead; outside Orca "
+              "(a terminal, a cloud session) the board works as before.", file=sys.stderr)
+        return 2
     if cmd == "new":
         source, kind = opt("--from", "lead"), opt("--kind", "ship")
         brief = read_text(opt("--brief"))

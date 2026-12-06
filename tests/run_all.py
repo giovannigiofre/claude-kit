@@ -33,7 +33,8 @@ PATTERNS = ("tests/test_*.py", "plugins/*/hooks/tests/test_*.py", "plugins/*/ski
 # in a cloud container), so a run started from such a session would test another kit than a person's.
 SESSION_VARS = ("OMNIGENT_RUNNER_ID", "CLAUDE_CODE_REMOTE", "CLAUDE_CODE_BRIDGE_SESSION_ID", "KIT_HEADLESS",
                 "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SESSION_ATTENDED", "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS",
-                "CLAUDE_PROJECT_DIR")
+                "CLAUDE_PROJECT_DIR", "ORCA_AGENT_SESSION_ID", "ORCA_TERMINAL_HANDLE", "ORCA_PANE_KEY",
+                "ORCA_BOT_TOOLS_TOKEN")
 
 
 def records(folder):

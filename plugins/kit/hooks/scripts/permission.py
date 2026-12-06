@@ -3,7 +3,7 @@
 
 kit.json `check` and `verify` are commands the user wrote (personal or committed), and the kit's hooks
 already run them unasked; a prompt before Claude runs one by hand is a click for nothing. The
-same for the kit's own scripts that read, record or tidy (gate.py, lessons.py, compact_logs.py)
+same for the kit's own scripts that read, record, wait or tidy (gate.py, lessons.py, compact_logs.py, pr_wait.py)
 and the coordinator's board tools (items.py, proposals.py), which write under the kit's lead/
 folder (.kit/lead/, or .claude/lead/ in a project not moved yet). Three items.py commands write
 settings instead: `away on|off` the user's settings.json, `sandbox on|off` the checkout's
@@ -32,7 +32,7 @@ from guard import owner_run  # noqa: E402
 
 PLUGIN = Path(__file__).resolve().parents[2]
 SCRIPTS = {"gate.py", "lessons.py", "compact_logs.py", "items.py", "proposals.py",
-           "migrate_state.py"}
+           "migrate_state.py", "pr_wait.py"}
 PYTHON = {"python", "python3"}
 
 

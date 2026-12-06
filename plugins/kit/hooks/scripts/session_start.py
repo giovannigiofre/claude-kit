@@ -13,6 +13,9 @@ In a kit project every interactive start, and every compaction, also prints COOR
 session is the project's coordinator (kit:lead), routed by this hook rather than by the kit mod,
 which a cloud session or Remote Control may not load. `"mode": "light"` in the personal kit.json
 (~/.claude/kit.json) is the one off switch; a headless run (KIT_HEADLESS) and a subagent get none.
+In Orca mode (kitlib.orca_mode: kit.json `lead.coordinator` "orca" and Orca started the session)
+the project's Orca bot coordinates: ORCA_MODE takes the coordinator line's place, and nothing of
+the board (its warning, its reprint after a compaction, queued items, overnight pushes) is said.
 
 A kit.json that exists is the opt-in, even `{}`, and so is the kit's state in the main checkout
 when kit.json went missing (kitlib.load_config): then MISSING takes the header's place, every
@@ -38,7 +41,8 @@ BOARD_LINES, BOARD_BYTES = 60, 8000  # the board's contract (kit:lead)
 KNOWN_KEYS = {
     "": ("check", "verify", "checkTimeout", "verifyTimeout", "maxStopRetries", "onEdit", "protect", "guard",
          "watchdog", "llm", "learn", "author", "lead"),
-    "lead": ("board", "notes", "read", "backlog", "ship", "merge", "parallel", "budget", "loops", "compactWindow"),
+    "lead": ("board", "notes", "read", "backlog", "ship", "merge", "parallel", "budget", "loops", "compactWindow",
+             "coordinator"),
     "guard": ("protectedBranches", "agentsAsk", "agentsDeny", "allowCommands", "denyCommands", "askCommands",
               "attribution", "waits", "sleepMaxSec", "retries"),
     "watchdog": ("silentMin", "bashDeadlineMin", "permissionMin"),
@@ -165,11 +169,11 @@ def under_omnigent():
     return bool(os.environ.get("OMNIGENT_RUNNER_ID"))
 
 
-def coordinator_line(data):
-    """COORDINATOR, or "" in a headless run, a subagent, a session Omnigent launched, or with the
-    personal `"mode": "light"`."""
+def coordinator_line(data, config=None):
+    """COORDINATOR, or "" in a headless run, a subagent, a session Omnigent launched, with the
+    personal `"mode": "light"`, or in Orca mode (the project's Orca bot coordinates)."""
     if (os.environ.get("KIT_HEADLESS") or data.get("agent_id") or under_omnigent()
-            or kitlib.personal_mode() == "light"):
+            or kitlib.personal_mode() == "light" or kitlib.orca_mode(config)):
         return ""
     return COORDINATOR
 
@@ -356,14 +360,16 @@ def main():
     data = kitlib.read_input()
     root = kitlib.project_root(data)
     config, err = kitlib.load_config(root)
+    orca = kitlib.orca_mode(config)
     if data.get("source") == "compact":
-        print_board(root, config)
+        if not orca:  # Orca mode: the bot keeps the state, there is no board to put back
+            print_board(root, config)
     elif not os.environ.get("KIT_HEADLESS") and os.environ.get("CLAUDE_CODE_REMOTE", "").lower() not in ("1", "true"):
         offer_machine_setup()  # a cloud container's ~/.claude does not outlive the session: nothing to set up
     back = away_back(data)
     if back:
         print(back)
-    for line in overnight_ended(root, data):
+    for line in ([] if orca else overnight_ended(root, data)):  # Orca mode: left for the bot (items.py status)
         print(line)
     if err:
         print(err)
@@ -372,10 +378,13 @@ def main():
         if kitlib.record_only(root):  # the guards alone run here: say so, and nothing else
             print(missing_line(root))
         return 0  # project has not opted in: stay silent
-    coordinator = coordinator_line(data)
+    coordinator = coordinator_line(data, config)
+    if orca and not data.get("agent_id") and not os.environ.get("KIT_HEADLESS"):
+        coordinator = kitlib.orca_mode_line()  # in its place: the bot coordinates, the rest of the kit runs
     missing = missing_line(root) if kitlib.config_missing(root) else ""
     if coordinator:
         print(coordinator)
+    if coordinator and not orca:
         still = away_line()
         if still:
             print(still)
@@ -394,7 +403,7 @@ def main():
                 print(line)
         except Exception as exc:
             print(f"kit: moving the kit's state to .kit/ skipped: {exc}")
-    if data.get("source") != "compact":  # after a compaction print_board says it
+    if data.get("source") != "compact" and not orca:  # after a compaction print_board says it
         warning = board_warning(read_board(root, config)[1])
         if warning:
             print(warning)
@@ -426,7 +435,7 @@ def main():
         lines.append(f"- lead notes: {lead['notes']}")
     lines.extend(config_notes(config))
     lines.extend(asking_line(root))
-    queued = queued_line(root)
+    queued = "" if orca else queued_line(root)
     if queued:
         lines.append(queued)
     print("\n".join(lines))  # the header always: a kit.json of only unknown keys must not look like silence

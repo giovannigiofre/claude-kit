@@ -15,6 +15,9 @@
 //   it never approves, stops or retries anything itself, and on any error it stays quiet.
 // - The weekly stop: at 90% of the account's 7-day limit (kit.json lead.usageStop) a new
 //   subagent other than kit:verifier is refused at spawn; `week N%` shows on the line from 75%.
+// - Orca mode (kit.json lead.coordinator "orca" in a session Orca started, kitlib.orca_mode): the
+//   project's Orca bot coordinates, so the line shows no board and the module sends no notification
+//   (Orca has its own); the watchdog, the weekly stop and the interim-notice drop stay.
 // - Interim notices: Claude Code's "Agent X is waiting on its own background work" task notice
 //   is dropped before it becomes a turn; a real report, a command's notice or anything mixed in
 //   passes unchanged.
@@ -253,7 +256,33 @@ async function agentCounts($: $): Promise<{ running: number; waiting: number }> 
   }
 }
 
+// Orca started this session: the variables Orca 1.4 sets for an agent it starts (kitlib.ORCA_ENV).
+// Each name is spelled out: the engine reads the names a module uses off its source.
+async function underOrca($: $): Promise<boolean> {
+  try {
+    const seen = [
+      await $.env.get('ORCA_AGENT_SESSION_ID'), await $.env.get('ORCA_TERMINAL_HANDLE'),
+      await $.env.get('ORCA_PANE_KEY'), await $.env.get('ORCA_BOT_TOOLS_TOKEN'),
+    ]
+    if (seen.some(Boolean)) return true
+    return ((await $.env.get('CLAUDE_CODE_ENTRYPOINT')) || '').toLowerCase() === 'orca'
+  } catch {
+    return false
+  }
+}
+
+// Orca mode, decided once per session start: kit.json lead.coordinator "orca" and Orca started it.
+let orcaMode = false
+
+async function readOrcaMode($: $, root: string): Promise<boolean> {
+  const kitJson = await readJson($, await kitJsonPath($, root))
+  const lead = kitJson && kitJson.lead
+  const coordinator = lead && typeof lead.coordinator === 'string' ? lead.coordinator.trim().toLowerCase() : ''
+  return coordinator === 'orca' && (await underOrca($))
+}
+
 async function notify($: $, text: string): Promise<void> {
+  if (orcaMode) return // Orca notifies; a second notice from the kit is the duplicate the owner saw
   try {
     // an engine without $.ui.notify, or without a channel, throws here: the line still shows it
     await $.ui.notify(text, { title: 'kit' })
@@ -278,7 +307,7 @@ async function refreshStatus($: $): Promise<void> {
   } catch {
     // spend unavailable: draw without it
   }
-  const board = await readBoard($, root)
+  const board = orcaMode ? null : await readBoard($, root) // Orca mode: Orca's items are the board
   if (board !== undefined) lastBoard = board
   const { running, waiting } = await agentCounts($)
   const live = await liveOvernightRuns($, root)
@@ -503,6 +532,7 @@ export const register: Register = on => {
       if ((await $.session.surfaces()).length === 0) return result
       lastStatus = undefined
       lastBoard = null
+      orcaMode = await readOrcaMode($, await projectRoot($)).catch(() => false)
       await refreshStatus($)
     } catch {
       return result // the status line never blocks a session's start

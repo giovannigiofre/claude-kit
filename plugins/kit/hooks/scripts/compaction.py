@@ -260,12 +260,16 @@ def pre_compact(data):
     config, err = kitlib.load_config(root)
     if err or config is None or data.get("agent_id"):
         return 0
-    tidy_board(root, config)
+    orca = kitlib.orca_mode(config)
+    if not orca:  # Orca mode: no board to tidy, no hold, no coordinator summary (the bot coordinates)
+        tidy_board(root, config)
     try:
         import corrections
         corrections.capture(data)  # the coordinator's session can last days: count corrections now
     except Exception:
         pass
+    if orca:
+        return 0
     if data.get("trigger") == "auto":
         reason = should_block(root, config, data.get("session_id"))
         if reason:

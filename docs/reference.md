@@ -65,6 +65,7 @@ one whose file and state are both already gone loses its guard. The owner's pers
     "parallel": 3,
     "budget": "none",
     "compactWindow": 300000,
+    "coordinator": "kit",
     "loops": [{"name": "tend-prs", "every": "10m", "run": "tend the threads' open PRs: failed CI, review comments, merge conflicts"}]
   }
 }
@@ -164,6 +165,8 @@ one whose file and state are both already gone loses its guard. The owner's pers
   loops the coordinator schedules (session-only, they expire after 7 days). `compactWindow`:
   the coordinator's auto-compaction window in tokens (default 300000, at least 100000; `false`
   leaves Claude Code's own alone). See "The coordinator's compaction and cache" below.
+  `coordinator`: `kit` (the default) or `orca`, for a project whose Orca bot coordinates: see
+  "Orca mode" below.
 
 Threads may commit, amend, rebase and force-push (with `--force-with-lease`) on the branches
 they created for their own items, never on the default branch or someone else's. Auto mode
@@ -595,6 +598,46 @@ its other proof too. `.kit/evidence/` is added to
 `.git/info/exclude` when the project does not ignore it. The Stop hook uses the same hash to know whether anything changed since its last
 passing check.
 
+## Following a pull request
+
+`hooks/scripts/pr_wait.py` follows one PR until it is ready to merge, with no model in the loop.
+The agent that opened the PR starts it in the background (Bash `run_in_background`, timeout
+7200000) and ends its turn; the session spends nothing until the script exits:
+
+```bash
+python3 <kit>/hooks/scripts/pr_wait.py <pr> [--deadline 110m] [--give-up 24h] [--gate verify|check|none] [--once]
+```
+
+It polls `gh pr view` (every 30 s, slowing to every 5 minutes while nothing moves) and exits on
+the first thing that needs the agent: `0 READY` (open, not a draft, no conflict, no check
+failing or pending, no review asking for changes, the kit's gate recorded on the head commit, and still so after `--settle`, 3 minutes, so a review bot comments first),
+`1 ACTION` (a failed check, a conflict, the base moved ahead after a merge, new comments or
+reviews with their text, the gate not on the head), `3` merged or closed, `4` this wait's
+deadline (start it again), `5` the give-up time since the first wait (report instead), `2` gh
+failing. What it reported is kept in `<git common dir>/kit-pr-wait/`, so the same failure or
+comment never wakes twice, and the replies the agent posts between two waits do not wake it.
+These repos run their gate locally with little or no GitHub CI, which is why it does not rely on
+`gh pr checks --watch` (that exits at once with no checks). The guard refuses it in the
+foreground (`--once` evaluates once and is fine there).
+
+When a coordinator (kit:lead or an Orca bot) merges a PR, it tells the agent of every other open
+PR in that repo to rebase; a wait that is running wakes on its own too (`base moved ahead`).
+
+## Orca mode
+
+A project whose Orca bot coordinates (`~/.orca/bots/<name>/SOUL.md`, with Orca items and
+workers) sets `"lead": {"coordinator": "orca"}` in its kit.json. In a session Orca started
+(`ORCA_AGENT_SESSION_ID`, `ORCA_TERMINAL_HANDLE`, `ORCA_PANE_KEY` or `ORCA_BOT_TOOLS_TOKEN` in the
+environment, or `CLAUDE_CODE_ENTRYPOINT=orca`: what Orca 1.4 sets for every agent it starts;
+`kitlib.orca_mode`) the kit then leaves coordination to the bot: no `kit:lead` routing line (an
+Orca-mode line in its place), no board or items (`items.py new`, `tidy` and `hold` refuse; `list`,
+`show`, `done` still work so the bot can move the old board over), no board on the status line,
+no kit notification and no overnight push, no compaction hold or board tidy. Gates, guard,
+implementer, verifier, designer, ai-engineer, lessons and night mode run as before. The same
+project in a terminal or a cloud session (no Orca variables) keeps `kit:lead` and its board, and
+another project opened in Orca keeps them unless its kit.json says `orca`. The bot's paragraph
+for PRs is in [orca/project-bot.md](../orca/project-bot.md).
+
 ## Edits made through the shell
 
 In auto mode Claude is told to change files with `sed`, heredocs and short scripts rather than
@@ -670,7 +713,7 @@ session that has not loaded it) each one still wakes the coordinator.
 
 `permission.py` (PermissionRequest, matcher Bash) allows, without a prompt, a command that is
 exactly kit.json `check` or `verify`, or the kit's own `gate.py`, `lessons.py`, `items.py`,
-`proposals.py` or `compact_logs.py` by their real path, and `migrate_state.py status` or a bare
+`proposals.py`, `compact_logs.py` or `pr_wait.py` by their real path, and `migrate_state.py status` or a bare
 `migrate_state.py migrate` (not `undo`, `--again`, `--force` or `--root`), unless the command changes a settings
 file (below). Nothing else is touched: the guard has already judged the
 command, and the permission system decides the rest. `/fewer-permission-prompts` (built in)
@@ -1079,6 +1122,8 @@ The self-checks one by one (no tokens):
 python3 tests/test_budget.py                 # text budgets, calm words, hooks.json script paths, no personal paths or hidden Unicode
 python3 plugins/kit/hooks/tests/test_guard.py
 python3 plugins/kit/hooks/tests/test_gate.py
+python3 plugins/kit/hooks/tests/test_pr_wait.py
+python3 plugins/kit/hooks/tests/test_orca_mode.py
 python3 plugins/kit/hooks/tests/test_stop_check.py
 python3 plugins/kit/hooks/tests/test_bash_edits.py
 python3 plugins/kit/hooks/tests/test_permission.py
