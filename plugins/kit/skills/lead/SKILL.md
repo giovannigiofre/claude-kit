@@ -116,7 +116,7 @@ When a thread reports:
   branch head is stale. Then mark it `review` (`done` for local work) and apply the merge policy.
   `DECISION:` lines in a report go into your reply once, so the user can veto them. Once a PR is
   merged, `I done` it (archives it, prints `I records`, set on your first run), update the places
-  it touches, then tell the user; `worktrees.py` (beside items.py) plans the worktree cleanup.
+  it touches, tell the user; then, and when you start or resume, `worktrees.py sweep --apply` in the background (tools.md).
 - **Blocked, a question, or still failing after 3 rounds:** `needs-you`, the question in one line.
 
 **Merge policy** (`lead.merge`), per project. `user`: the user reviews and merges every PR; it

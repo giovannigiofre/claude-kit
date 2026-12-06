@@ -62,6 +62,9 @@ kunchenguid/no-mistakes, MIT. Nothing copied.)
    --delete-branch`, or the method the repo allows); `user`, or a high risk, leaves the PR for
    the user. Not set means `user`: leave the PR for the user without asking; when they say
    otherwise, save their answer there.
+   After a merge, `python3 <kit>/hooks/scripts/worktrees.py sweep --apply` (in the background)
+   removes the branch's worktree and the others whose work is finished; it keeps anything in use
+   or with work in it.
 9. **Report** in a few lines: branch, PR, evidence verdict, risk, CI state, merged or waiting,
    what the user still has to decide.
 
