@@ -9,9 +9,13 @@ panel/<date>.json (the AI-citation panel runs). From ../data: thresholds.json. F
 
 Writes candidates.json:
   decision     {action: stop | nothing | candidates, reason}
+  floor        the PR floor for this site: pr_floor_clicks_28d, or a share of a small site's own clicks
   candidates   the top N that clear the floor, by preference then score (score = estimated extra clicks / 28 days)
   below_floor  the best few that did not, for the "nothing" note
-  dropped      what a guardrail removed, with the reason (cool-down, open PR, closed by the owner, regressed, ...)
+  dropped      what a guardrail removed, with the reason (cool-down, open PR, closed by the owner, regressed,
+               passed on by an earlier run and not re-checkable yet, ...)
+  owner_notes  facts in the admin data that only the owner can act on (indexing, Bing, 404s, a sudden drop)
+  panel_due    whether the AI-citation panel should run today (every ai_panel.every_days)
   evaluations  merged changes due for a verdict, with the freeze applied
   freeze       Google core/spam rollouts that are running or settling
   avoid        patterns that regressed before on this site: never repeat them
@@ -64,7 +68,8 @@ def bucket_of(pos: float, buckets) -> str | None:
 
 def fit_curve(rows, th) -> dict:
     """Expected CTR per position bucket, from the site's own pages (impression-weighted); the default where
-    a bucket has too few impressions to trust."""
+    a bucket has too few impressions or clicks to trust (a new site's 7 clicks on 600 impressions would make
+    its own poor CTR the expectation, and no page would ever look low)."""
     sums: dict[str, list[float]] = {}
     for r in rows:
         b = bucket_of(r.get("position", 99), th["ctr_buckets"])
@@ -76,7 +81,7 @@ def fit_curve(rows, th) -> dict:
     for lo, hi in th["ctr_buckets"]:
         b = f"{lo}-{hi}"
         clicks, impr = sums.get(b, [0, 0])
-        own = impr >= th["ctr_curve_min_impressions"]
+        own = impr >= th["ctr_curve_min_impressions"] and clicks >= th.get("ctr_curve_min_clicks", 0)
         curve[b] = {"ctr": round(clicks / impr, 4) if own else th["ctr_curve_default"][b],
                     "source": "site" if own else "default", "impressions": int(impr)}
     return curve
@@ -414,19 +419,100 @@ class Scorer:
         if len(last) < t["runs_that_agree"]:
             self.notes.append(f"AI panel: {len(runs)}/{t['runs_that_agree']} runs so far, no panel candidate yet")
             return [], info
-        out = []
+        out, unranked = [], []
         for p in panel:
             res = [next((x for x in (run.get("results") or []) if x.get("id") == p["id"]), None) for run in last]
             if any(x is None for x in res) or not p.get("page"):
                 continue
             if all(x.get("cited") is False for x in res):
+                # A page that does not rank is not cited because it does not rank: that is a ranking
+                # problem, which a copy change cannot fix, and the fixed score would wake the model each run.
+                row = self.by_path.get(p["page"])
+                if not row or row["position"] > t.get("page_max_position", 99) \
+                        or row["impressions"] < t.get("page_min_impressions_28d", 0):
+                    unranked.append(p["page"])
+                    continue
                 comps = sorted({c for x in res for c in (x.get("competitors") or [])})
                 out.append(self.cand("ai-citation", [p["page"]], t["score"],
                                      f"not cited in {t['runs_that_agree']} panel runs in a row for: {p['prompt']}",
-                                     prompt_id=p["id"], prompt=p["prompt"], cited_instead=comps[:8]))
+                                     prompt_id=p["id"], prompt=p["prompt"], cited_instead=comps[:8],
+                                     position=row["position"], impressions=row["impressions"]))
+        if unranked:
+            self.notes.append(f"AI panel: {len(unranked)} uncited prompt(s) whose page ranks below "
+                              f"{t.get('page_max_position')} or has under {t.get('page_min_impressions_28d')} "
+                              f"impressions: a ranking problem, no candidate ({', '.join(unranked[:5])})")
         cited = sum(1 for x in (last[-1].get("results") or []) if x.get("cited"))
+        info["last_run"] = runs[-1].stem
         info["cited_last_run"] = f"{cited}/{len(last[-1].get('results') or [])}"
         return out, info
+
+    def passed(self, c) -> str | None:
+        """A candidate an earlier run read and passed on (ledger.py pass) stays out until its re-check
+        date, unless its score has since doubled: the same rejected candidates woke the model 12 times."""
+        for e in self.ledger:
+            if e.get("state") != "passed" or e.get("candidate") != c["id"]:
+                continue
+            until = d(e.get("recheck_on"))
+            if until and self.today < until and c["score"] < 2 * float(e.get("score") or 0) + 1e-9:
+                return f"passed on {e.get('passed_on')}: {e.get('why') or 'no reason given'} (re-check {until.isoformat()})"
+        return None
+
+    def site_clicks(self) -> int:
+        kpi = (((self.summary.get("kpis") or {}).get("gsc") or {}).get("28d") or {}).get("clicks")
+        value = kpi.get("value") if isinstance(kpi, dict) else kpi
+        return int(value) if isinstance(value, (int, float)) else sum(r.get("clicks", 0) for r in self.page_rows)
+
+    def floor(self) -> tuple[float, str]:
+        """The PR floor: pr_floor_clicks_28d for an established site; for a small one a share of its own
+        28-day clicks, never under min_clicks. 20 extra clicks is more than a new site's whole month."""
+        top = self.th["pr_floor_clicks_28d"]
+        small = self.th.get("floor_small_site")
+        if not small:
+            return top, f"{top} clicks / 28 days"
+        clicks = self.site_clicks()
+        f = round(min(top, max(small["min_clicks"], small["share_of_site_clicks"] * clicks)), 1)
+        if f >= top:
+            return top, f"{top} clicks / 28 days"
+        return f, f"{f:g} clicks / 28 days ({small['share_of_site_clicks']:.0%} of the site's {clicks}, small site)"
+
+    def owner_notes(self) -> list[str]:
+        """Facts in the admin summary that no PR fixes: the owner acts on them (or knows to ignore them)."""
+        t = self.th.get("owner_notes") or {}
+        s, out = self.summary or {}, []
+        k = s.get("kpis") or {}
+
+        def kv(src, period, name):
+            x = ((k.get(src) or {}).get(period) or {}).get(name)
+            return (x.get("value"), x.get("previous")) if isinstance(x, dict) else (x, None)
+
+        now, prev = kv("gsc", "7d", "impressions")
+        if isinstance(now, (int, float)) and isinstance(prev, (int, float)) and prev >= t.get("impressions_drop_min_previous", 500) \
+                and (prev - now) / prev * 100 >= t.get("impressions_drop_7d_pct", 80):
+            out.append(f"Google impressions fell from {prev} to {now} week on week: check Search Console "
+                       "(indexing, manual actions, a noindex or robots change) before any content work")
+        idx = s.get("indexing") or {}
+        ins, ok = idx.get("inspected"), idx.get("inspectedIndexed")
+        if isinstance(ins, int) and isinstance(ok, int) and ins and ok / ins < 0.6:
+            out.append(f"Google has indexed {ok} of the {ins} pages inspected: check Search Console's page indexing report")
+        gap = (idx.get("programmatic") or {}).get("releasedNotListed")
+        if isinstance(gap, int) and gap > 0:
+            out.append(f"{gap} released programmatic pages are not in the sitemap (admin indexing panel)")
+        b_idx, _ = kv("bing", "28d", "inIndex")
+        b_crawl, _ = kv("bing", "28d", "crawledPages")
+        if idx.get("bingInIndex") == 0 or (b_idx == 0 and b_crawl == 0):
+            out.append("Bing has no page of the site in its index (and has crawled none in 28 days): "
+                       "check the site in Bing Webmaster Tools and submit the sitemap; Copilot and ChatGPT search draw on Bing")
+        n404, p404 = kv("cloudflare", "7d", "status404")
+        if isinstance(n404, (int, float)) and isinstance(p404, (int, float)) and n404 >= t.get("status404_min", 200) \
+                and p404 and (n404 - p404) / p404 * 100 >= t.get("status404_rise_pct", 50):
+            out.append(f"404 responses rose from {p404} to {n404} in a week (Cloudflare): look for a broken link or a removed page")
+        return out
+
+    def panel_due(self) -> bool:
+        every = self.th["ai_panel"].get("every_days")
+        runs = sorted((self.state / "panel").glob("*.json")) if (self.state / "panel").is_dir() else []
+        last = d(runs[-1].stem) if runs else None
+        return not every or last is None or (self.today - last).days >= every
 
     # ------------------------------------------------------------ evaluations
     def evaluations(self) -> list[dict]:
@@ -476,7 +562,8 @@ class Scorer:
         out["evaluations"] = self.evaluations()
         reason = self.stop_reason()
         if reason:
-            out.update(decision={"action": "stop", "reason": reason}, candidates=[], below_floor=[], dropped=[], notes=[])
+            out.update(decision={"action": "stop", "reason": reason}, candidates=[], below_floor=[], dropped=[], notes=[],
+                       owner_notes=[], panel_due=False)
             return out
         curve = fit_curve(self.page_rows, self.th)
         out["curve"] = curve
@@ -503,8 +590,13 @@ class Scorer:
                 if why:
                     self.dropped.append({"id": c["id"], "reason": why})
                     continue
+            why = self.passed(c)
+            if why:
+                self.dropped.append({"id": c["id"], "reason": why})
+                continue
             kept.append(c)
-        floor = self.th["pr_floor_clicks_28d"]
+        floor, floor_text = self.floor()
+        out["floor"] = floor
         eligible = sorted((c for c in kept if c["score"] >= floor), key=lambda c: (c["preference"], -c["score"]))
         below = sorted((c for c in kept if c["score"] < floor), key=lambda c: -c["score"])
         out["avoid"] = sorted({f"{e.get('type')}:{e.get('pattern')}" for e in self.ledger
@@ -514,15 +606,16 @@ class Scorer:
             action = {"action": "stop", "reason": f"cap reached: {len(opened)} open seo-growth PRs (max {self.th['max_open_prs']}): "
                                                   + ", ".join(e.get("pr") or e["id"] for e in opened)}
         elif eligible:
-            action = {"action": "candidates", "reason": f"{len(eligible)} candidate(s) clear the floor of {floor} clicks / 28 days"}
+            action = {"action": "candidates", "reason": f"{len(eligible)} candidate(s) clear the floor of {floor_text}"}
         else:
             best = below[0] if below else None
-            action = {"action": "nothing", "reason": f"nothing clears the floor of {floor} clicks / 28 days"
+            action = {"action": "nothing", "reason": f"nothing clears the floor of {floor_text}"
                       + (f" (best: {best['id']} at {best['score']})" if best else "")}
         top = [] if action["action"] == "stop" else eligible[: self.th["top_n_for_claude"]]
         out.update(decision=action, candidates=top, eligible=len(eligible),
                    also_eligible=[c["id"] for c in eligible if c not in top],
-                   below_floor=below[:5], dropped=self.dropped, notes=self.notes)
+                   below_floor=below[:5], dropped=self.dropped, notes=self.notes,
+                   owner_notes=self.owner_notes(), panel_due=self.panel_due())
         return out
 
 
@@ -544,6 +637,8 @@ def main() -> int:
     print(f"{a.project} {result['today']}: {dec['action']}: {dec['reason']}")
     for c in result["candidates"]:
         print(f"  {c['score']:7.1f}  p{c['preference']}  {c['id']}")
+    for n in result.get("owner_notes") or []:
+        print(f"  owner: {n}")
     print(f"  dropped {len(result['dropped'])}, evaluations {len(result['evaluations'])}, written {out}")
     return 0
 

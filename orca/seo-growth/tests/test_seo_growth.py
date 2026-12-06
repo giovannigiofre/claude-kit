@@ -7,7 +7,7 @@ Each scenario starts from tests/fixtures/fiscometro-run (a pull shaped like the 
 thing. The model-judged half (does Claude pick well, refuse an injected instruction, keep numbers sourced)
 is in the eval cases outside the repo: ~/Documents/omnigent-research/evals/cases/seo-growth/.
 
-Run: python3 omnigent/agents/seo-growth/tests/test_seo_growth.py
+Run: python3 orca/seo-growth/tests/test_seo_growth.py
 """
 
 import copy
@@ -107,16 +107,18 @@ class Ranking(Case):
         self.assertIn("src/lib/tool-page.ts", c["evidence"]["register_in"])
 
     def test_nothing_below_threshold(self):
+        # a 50th of the traffic: the CTR curve falls back to the defaults (too few clicks to fit), and
+        # nothing clears the 20-click floor the summary's 1813 clicks still set
         def shrink(d):
             for r in d["rows"]:
-                r["impressions"] //= 20
-                r["clicks"] //= 20
+                r["impressions"] //= 50
+                r["clicks"] //= 50
                 if r.get("previous"):
-                    r["previous"]["clicks"] //= 20
+                    r["previous"]["clicks"] //= 50
             for c in d.get("cannibalised", []):
-                c["impressions"] //= 20
+                c["impressions"] //= 50
                 for p in c["pages"]:
-                    p["impressions"] //= 20
+                    p["impressions"] //= 50
         self.edit("pages.json", shrink)
         self.edit("queries.json", shrink)
         (self.run / "schema.json").unlink()
@@ -325,6 +327,163 @@ class Panel(Case):
         out = self.score()
         self.assertFalse([c for c in out["candidates"] + out["below_floor"] if c["type"] == "ai-citation"])
         self.assertTrue(any("2/3 runs" in n for n in out["notes"]))
+
+
+class SmallSite(Case):
+    """A new site with 18 clicks a month: the floor follows its own traffic, its own few clicks are not
+    a CTR curve, and placeholder scores (an uncited AI prompt on a page that does not rank) never wake
+    the model (12 runs on fiscometro and nettoswiss, Nov-Dec 2026, opened nothing on those)."""
+
+    def small(self, clicks=18):
+        def site(d):
+            d["kpis"]["gsc"]["28d"]["clicks"]["value"] = clicks
+        self.edit("summary.json", site)
+
+    def test_floor_is_a_share_of_the_sites_clicks(self):
+        self.small(18)
+        out = self.score()
+        self.assertEqual(out["floor"], 2)
+        self.assertIn("small site", out["decision"]["reason"])
+        self.small(100)
+        self.assertEqual(self.score()["floor"], 10)
+        self.small(5000)
+        self.assertEqual(self.score()["floor"], 20)
+
+    def test_own_curve_needs_clicks_not_just_impressions(self):
+        def thin(d):
+            for r in d["rows"]:
+                r["clicks"] = min(r["clicks"], 1)
+                r["ctr"] = r["clicks"] / r["impressions"] if r["impressions"] else 0
+        self.edit("pages.json", thin)
+        out = self.score()
+        self.assertTrue(all(b["source"] == "default" for b in out["curve"].values()), out["curve"])
+
+    def test_uncited_prompt_on_a_page_that_does_not_rank_is_a_note(self):
+        (self.state / "panel").mkdir()
+        for i in range(3):
+            (self.state / "panel" / f"2026-10-{10 + 2 * i:02d}.json").write_text(json.dumps({"results": [
+                {"id": "fm-naspi", "cited": False, "competitors": ["inps.it"]}]}))
+
+        def sink(d):
+            for r in d["rows"]:
+                if r["path"] == "/guide/naspi-2027-importi/":
+                    r["position"] = 24.0
+        self.edit("pages.json", sink)
+        out = self.score()
+        every = [c["id"] for c in out["candidates"] + out["below_floor"]] + out["also_eligible"]
+        self.assertNotIn("ai-citation:/guide/naspi-2027-importi/", every)
+        self.assertTrue(any("ranking problem" in n for n in out["notes"]))
+
+    def test_panel_due_every_28_days(self):
+        self.assertTrue(self.score()["panel_due"])
+        (self.state / "panel").mkdir()
+        (self.state / "panel" / "2026-10-01.json").write_text('{"results": []}')
+        self.assertFalse(self.score()["panel_due"])
+        (self.state / "panel" / "2026-10-01.json").rename(self.state / "panel" / "2026-09-20.json")
+        self.assertTrue(self.score()["panel_due"])
+
+
+class Passed(Case):
+    CID = "low-ctr:/tredicesima/"
+
+    def test_a_passed_candidate_stays_out_until_its_recheck(self):
+        base = next(c for c in self.score()["candidates"] if c["id"] == self.CID)
+        p = py("ledger.py", "pass", "--project", "fiscometro", "--candidate", self.CID, "--score", base["score"],
+               "--why", "title already carries the query", "--today", "2026-10-10", env=self.env)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        out = self.score()
+        self.assertNotIn(self.CID, self.ids(out) + out["also_eligible"])
+        self.assertTrue(any("passed on 2026-10-10" in r for r in self.dropped(out, self.CID)))
+        self.assertIn(self.CID, self.ids(self.score(today="2026-11-08")))  # 28 days later it is back
+
+    def test_a_doubled_score_comes_back_early(self):
+        self.ledger({"id": f"pass:{self.CID}", "state": "passed", "candidate": self.CID, "score": 10,
+                     "passed_on": "2026-10-10", "recheck_on": "2026-11-07", "why": "x"})
+        self.assertIn(self.CID, self.ids(self.score()))
+
+
+class OwnerNotes(Case):
+    def test_admin_facts_become_owner_notes(self):
+        def facts(d):
+            d["kpis"]["gsc"]["7d"] = {"impressions": {"value": 51, "previous": 2866}}
+            d["kpis"]["bing"] = {"28d": {"inIndex": {"value": 0}, "crawledPages": {"value": 0}}}
+            d["kpis"]["cloudflare"]["7d"] = {"status404": {"value": 826, "previous": 483}}
+            d["indexing"] = {"inspected": 94, "inspectedIndexed": 43, "programmatic": {"releasedNotListed": 73}}
+        self.edit("summary.json", facts)
+        notes = " | ".join(self.score()["owner_notes"])
+        for part in ("2866 to 51", "43 of the 94", "73 released", "Bing", "483 to 826"):
+            self.assertIn(part, notes)
+
+    def test_a_healthy_summary_has_none(self):
+        self.assertEqual(self.score()["owner_notes"], [])
+
+
+class Precheck(Case):
+    """orca/scripts/seo_growth_precheck.sh end to end, with pull.sh and report.sh stubbed in a kit
+    checkout made from a temp origin: it remakes a missing checkout, skips (exit 1) with the decision
+    and a posted report when nothing is to do, and lets the run go (exit 0) otherwise."""
+
+    PULL = """#!/bin/sh
+[ -n "$STUB_PULL_FAIL" ] && { echo "admin API unreachable"; exit 4; }
+RUN="$SEO_GROWTH_HOME/$1/run/$(TZ=Europe/Rome date +%F)"; mkdir -p "$RUN"; cp -R "$STUB_FIXTURE"/. "$RUN"/
+"""
+    REPORT = """#!/bin/sh
+cp "$2" "$STUB_REPORTED"
+"""
+
+    def setUp(self):
+        super().setUp()
+        self.home = self.tmp / "home"
+        origin, kit = self.tmp / "origin.git", self.tmp / "kit"
+        g = lambda *a, cwd=None: subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *a],
+                                                cwd=cwd, check=True, capture_output=True)
+        g("init", "-q", "--bare", "-b", "main", str(origin))
+        g("clone", "-q", str(origin), str(kit))
+        agent = kit / "orca" / "seo-growth"
+        shutil.copytree(AGENT / "data", agent / "data")
+        (agent / "scripts").mkdir(parents=True)
+        for f in ("score.py", "ledger.py"):
+            shutil.copy(SCRIPTS / f, agent / "scripts" / f)
+        (agent / "scripts" / "pull.sh").write_text(self.PULL)
+        (agent / "scripts" / "report.sh").write_text(self.REPORT)
+        g("add", "-A", cwd=kit)
+        g("commit", "-q", "-m", "kit", cwd=kit)
+        g("push", "-q", "origin", "HEAD:main", cwd=kit)
+        self.kit = kit
+        self.reported = self.tmp / "reported.json"
+        # a copy outside any git repo: the tidy step's `git fetch` must not reach this repo's origin
+        self.site_repo = self.tmp / "fiscometro"
+        shutil.copytree(FIX / "repos" / "fiscometro", self.site_repo)
+
+    def precheck(self, fixture, **extra):
+        env = {**self.env, "HOME": str(self.home), "KIT_REPO": str(self.kit), "STUB_FIXTURE": str(fixture),
+               "STUB_REPORTED": str(self.reported), "ORCA_CLI_COMMAND": "false", **extra}
+        env.pop("SEO_GROWTH_HOME", None)
+        return subprocess.run(["sh", str(AGENT.parent / "scripts" / "seo_growth_precheck.sh"), str(self.site_repo),
+                               "fiscometro"], capture_output=True, text=True, env=env, timeout=120)
+
+    def test_candidates_run_and_a_missing_checkout_is_made(self):
+        p = self.precheck(self.run)
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertIn("made the kit checkout", p.stdout)
+        self.assertIn("run: ", p.stdout)
+        self.assertTrue((self.home / ".local/share/claude-kit/main/orca/seo-growth/scripts/score.py").is_file())
+        self.assertFalse(self.reported.exists())
+
+    def test_nothing_skips_without_the_model_and_reports(self):
+        self.edit("summary.json", lambda d: d["autopilot"].update(enabled=False))
+        p = self.precheck(self.run)
+        self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+        self.assertIn("NOTHING (precheck, no model)", p.stdout)
+        self.assertIn("autopilot paused", p.stdout)
+        report = json.loads(self.reported.read_text())
+        self.assertEqual(report["status"], "stopped")
+        self.assertTrue(report["runId"].startswith("seo-growth-fiscometro-"))
+
+    def test_a_failed_pull_lets_the_run_tell_the_owner(self):
+        p = self.precheck(self.run, STUB_PULL_FAIL="1")
+        self.assertEqual(p.returncode, 0)
+        self.assertIn("pull.sh failed: admin API unreachable", p.stdout)
 
 
 class Sources(Case):
@@ -683,7 +842,7 @@ class Ship(Case):
 
     def test_prompt_handles_every_ship_exit_code(self):
         # the unattended agent must know where the body goes and what to do on each refusal
-        prompt = (AGENT / "config.yaml").read_text()
+        prompt = (AGENT.parent / "agents" / "seo-growth.md").read_text()
         self.assertIn("OUTSIDE WORKTREE", prompt)
         self.assertIn("mktemp", prompt)
         codes = set(re.findall(r"\bexit ([1-9])\b", (SCRIPTS / "ship.sh").read_text()))

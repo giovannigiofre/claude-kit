@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # pull.sh <project> [--check] [--date YYYY-MM-DD]
 #
-# Writes one run's raw data to $SEO_GROWTH_HOME/<project>/run/<date>/ (default ~/.omnigent/seo-growth):
+# Writes one run's raw data to $SEO_GROWTH_HOME/<project>/run/<date>/ (default ~/.local/share/claude-kit/seo-growth):
 #   summary.json pages.json queries.json   admin API, analyst token (read-only + agent-report)
 #   feeds/<id>.xml  watch/<id>.html        official news (public, no auth)
 #   google-status.html                     Google Search Status ranking history (rollout freeze)
@@ -36,7 +36,7 @@ while [ $# -gt 0 ]; do
 done
 
 ORIGIN="$(site_field "$project" origin)" || exit 2
-STATE="${SEO_GROWTH_HOME:-$HOME/.omnigent/seo-growth}/$project"
+STATE="${SEO_GROWTH_HOME:-$HOME/.local/share/claude-kit/seo-growth}/$project"
 RUN="$STATE/run/$day"
 
 load_token || exit 3

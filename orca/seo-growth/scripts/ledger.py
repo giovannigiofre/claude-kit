@@ -2,12 +2,15 @@
 """The per-page experiment ledger: every change seo-growth proposed, what happened to its PR, and its verdict.
 
 Stored outside the repo, like the boards: $SEO_GROWTH_HOME/<project>/ledger.jsonl (default
-~/.omnigent/seo-growth). Append-only: each line is an event {id, ...fields}; the entry is the merge of its
+~/.local/share/claude-kit/seo-growth). Append-only: each line is an event {id, ...fields}; the entry is the merge of its
 events in order, so the history of every change stays readable.
 
   ledger.py add  --project P --type T --page /a/ [--page /b/] [--query Q] [--pr URL] [--pattern P]
                  [--calendar-id ID] [--new-guide] [--baseline JSON] [--note TEXT] [--today D]
   ledger.py set  --project P --id ID key=value ...      (state, merged_on, deployed_on, closed_on, verdict, ...)
+  ledger.py pass --project P --candidate ID --why TEXT --score N [--days 28] [--today D]
+                                                        (a candidate read and passed on: score.py leaves it out
+                                                        until recheck_on, unless its score doubles)
   ledger.py sync --project P                            (PR state from GitHub via gh: open, merged, closed)
   ledger.py list --project P [--json]
   ledger.py due  --project P [--today D]                (merged changes whose evaluate_on has come, no verdict)
@@ -32,7 +35,7 @@ VERDICTS = ("keep", "revert-proposal", "inconclusive", "regressed")
 
 
 def home() -> Path:
-    return Path(os.environ.get("SEO_GROWTH_HOME") or Path.home() / ".omnigent" / "seo-growth")
+    return Path(os.environ.get("SEO_GROWTH_HOME") or Path.home() / ".local" / "share" / "claude-kit" / "seo-growth")
 
 
 def path_for(project: str) -> Path:
@@ -117,6 +120,16 @@ def cmd_set(a) -> int:
     return 0
 
 
+def cmd_pass(a) -> int:
+    today = dt.date.fromisoformat(a.today) if a.today else dt.date.today()
+    ev = {"id": f"pass:{a.candidate}", "state": "passed", "candidate": a.candidate, "why": a.why,
+          "score": a.score, "passed_on": today.isoformat(),
+          "recheck_on": (today + dt.timedelta(days=a.days)).isoformat()}
+    append(path_for(a.project), ev)
+    print(f"passed {a.candidate} until {ev['recheck_on']}")
+    return 0
+
+
 def cmd_sync(a) -> int:
     path = path_for(a.project)
     changed = 0
@@ -180,6 +193,13 @@ def main() -> int:
     st.add_argument("--project", required=True)
     st.add_argument("--id", required=True)
     st.add_argument("pairs", nargs="+")
+    ps = sub.add_parser("pass")
+    ps.add_argument("--project", required=True)
+    ps.add_argument("--candidate", required=True)
+    ps.add_argument("--why", required=True)
+    ps.add_argument("--score", type=float, required=True)
+    ps.add_argument("--days", type=int, default=28)
+    ps.add_argument("--today")
     for name in ("sync", "list", "due"):
         p = sub.add_parser(name)
         p.add_argument("--project", required=True)
@@ -188,7 +208,7 @@ def main() -> int:
         if name == "due":
             p.add_argument("--today")
     a = ap.parse_args()
-    return {"add": cmd_add, "set": cmd_set, "sync": cmd_sync, "list": cmd_list, "due": cmd_due}[a.cmd](a)
+    return {"add": cmd_add, "set": cmd_set, "pass": cmd_pass, "sync": cmd_sync, "list": cmd_list, "due": cmd_due}[a.cmd](a)
 
 
 if __name__ == "__main__":
