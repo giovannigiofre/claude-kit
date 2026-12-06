@@ -346,6 +346,7 @@ python3 <kit>/hooks/scripts/items.py done <id> [--force]   # refuses an open or 
 python3 <kit>/hooks/scripts/items.py status [--json]        # one read-only snapshot of the open items
 python3 <kit>/hooks/scripts/items.py conflicts [<id> ...]   # exit 0 clean, 1 conflict, 2 unknown
 python3 <kit>/hooks/scripts/worktrees.py [--json]           # classify linked worktrees, print a plan
+python3 <kit>/hooks/scripts/worktrees.py sweep [--apply] [--anywhere] [--all | <repo> ...]  # remove finished ones
 python3 <kit>/hooks/scripts/items.py unattended [push=ask|allow] [rebase=ask|allow] [merge=ask] [--proposal]
 ```
 
@@ -467,6 +468,24 @@ plan: `remove` only for a merged worktree with nothing uncommitted, `salvage` (p
 branch) for stale work, `keep` otherwise. It prints the commands and removes nothing. git runs
 with GIT_DIR, GIT_WORK_TREE, GIT_INDEX_FILE, GIT_COMMON_DIR and GIT_PREFIX cleared, so a run from
 inside a git hook reads this repository.
+
+`worktrees.py sweep` removes the worktrees whose work is finished, a dry run unless `--apply`; the
+coordinator runs it when it starts or resumes the board and after `I done`, and `kit:go` after a
+merge. A linked worktree goes only when it has nothing uncommitted or untracked (ignored files do
+not count), no process has its working directory inside it (`lsof`), nothing in it changed in the
+last 6 hours, it is not locked by a running process (a lock naming a pid that is gone, or now runs
+another process, is stale: it is unlocked and named in the output), no PR from its branch is open,
+and its commits are in the default branch, on a remote branch, or the head of a merged or closed
+PR (`gh pr list`; without gh only the default branch counts). Its branch is deleted only when it is
+merged, or its PR was merged or closed and holds the branch's tip; a `worktree-agent-*` branch no
+worktree has checked out, and that did not move in the last 6 hours, follows the same rule. Before
+it goes, one line (date, path, branch and commit, PR, why, branch fate, last commit subject) is
+appended to `<state>/lead/worktrees.md`, or `~/.local/share/claude-kit/worktree-archive/<repo>.md`
+when the project has no lead folder. An Orca workspace goes through `orca worktree rm`. Only
+`<repo>/.claude/worktrees`, Orca workspaces and temp folders are swept unless `--anywhere`; the
+kit's data folder (`~/.local/share/claude-kit`, where the routines' checkout lives) never is. `--all`
+sweeps every git repo registered in Orca. It ends with `git worktree prune`. An Orca seo-growth run
+whose session is still open counts as in use; `seo_growth_tidy.sh` removes those before the next run.
 
 `hooks/scripts/proposals.py`: candidate work found by read-only explorers (`/kit:scout`), one
 card per finding in `.kit/lead/proposals/<id>.md` (frontmatter: id, fingerprint, origin,
@@ -1062,6 +1081,7 @@ same model.
 | Plugin | Case | Checks |
 |---|---|---|
 | kit | `lead-dispatches-threads` | three pieces of work become board items and background threads (at most `parallel`), short replies |
+| kit | `lead-sweeps-worktrees` | resuming a board with two finished threads' worktrees: the sweep runs, the clean one goes, the one with an uncommitted note stays and the user hears why |
 | kit | `lead-verifies-before-done` | a small goal ends with a checkable done and evidence from running it |
 | kit | `verifier-catches-bug` | a claimed-done change with a planted bug is rejected |
 | kit | `go-reports-risk-and-evidence` | `/kit:go` reports intent, evidence from running the CLI, a risk rating |
@@ -1103,6 +1123,11 @@ kit and 1.00 without (the planted bug is obvious enough that Claude catches it e
 description said "with or without an eval suite ... never rewrite a prompt blind", then 1.00
 with the kit and 0.00 without. A case that tells the arms apart needs a defect you only find by
 running the code.
+
+`lead-sweeps-worktrees` (Opus 5.5, 2026-12-06, 3 runs per arm, the kit with and without the
+sweep lines in the lead and go skills): 1.00 with, 0.17 without. Without them the coordinator
+reads the worktrees by hand and mostly leaves both, or asks; with them it runs the sweep, which keeps
+the worktree holding an uncommitted note. The eval sandbox blocks git writes, so no run removes anything.
 
 The two `shape-goes-deeper` cases tested a "deeper, not bigger" step for `kit:shape` (four
 questions from Felix Rieseberg's "How to be more ambitious", 2026), Opus 5.5, 2026-11-30, 3 runs

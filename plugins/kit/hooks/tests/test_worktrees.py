@@ -136,8 +136,145 @@ def main():
         row = [r for r in data["worktrees"] if r["path"] == str(agent)][0]
         check(row["also_delete"] == ["worktree-agent-a1", "worktree-agent-b2"], row)
 
+    failed += sweep_checks()
     print("worktrees: all checks passed" if not failed else f"worktrees: {failed} failures")
     return 1 if failed else 0
+
+
+def age(path, gitdir=None, seconds=86400):
+    """Every file and folder of a worktree (and its git admin files) last changed `seconds` ago."""
+    then = time.time() - seconds
+    for folder, dirs, files in os.walk(path):
+        for name in dirs + files:
+            os.utime(Path(folder) / name, (then, then), follow_symlinks=False)
+    os.utime(path, (then, then))
+    for extra in (Path(gitdir) / "HEAD", Path(gitdir) / "logs" / "HEAD") if gitdir else ():
+        if extra.exists():
+            os.utime(extra, (then, then))
+
+
+def sweep_checks():
+    """`sweep`: what goes, what stays and why, on a repo with a remote; gh and lsof stubbed."""
+    sys.path.insert(0, str(SCRIPT.parent))
+    import worktrees as wt
+
+    wt.TEMP_ROOTS = []  # the test repo itself lives in a temp folder
+
+    failed = 0
+
+    def check(cond, msg):
+        nonlocal failed
+        if not cond:
+            failed += 1
+            print("FAIL sweep: " + str(msg))
+
+    with tempfile.TemporaryDirectory() as tmp:
+        base = Path(os.path.realpath(tmp))
+        remote, repo = base / "remote.git", base / "repo"
+        git(base, "init", "-q", "--bare", "-b", "main", str(remote))
+        git(base, "init", "-q", "-b", "main", str(repo))
+        (repo / "app.py").write_text("x = 1\n")
+        (repo / ".gitignore").write_text("node_modules/\n")
+        git(repo, "add", "-A")
+        git(repo, "commit", "-qm", "init", date=OLD)
+        git(repo, "remote", "add", "origin", str(remote))
+        git(repo, "push", "-q", "-u", "origin", "main")
+        git(repo, "remote", "set-head", "origin", "main")
+        (repo / ".kit" / "lead").mkdir(parents=True)
+        places = repo / ".claude" / "worktrees"
+        places.mkdir(parents=True)
+
+        def make(name, files=None, where=places, branch=None):
+            path = where / name
+            git(repo, "worktree", "add", "-q", "-b", branch or name, str(path), "main", date=OLD)
+            for rel, text in (files or {}).items():
+                (path / rel).write_text(text)
+                git(path, "add", rel)
+            if files:
+                git(path, "commit", "-qm", f"{name} work", date=OLD)
+            return path
+
+        merged = make("merged", {"m.py": "m\n"})
+        git(merged, "push", "-q", "origin", "merged:main")  # merged on the remote; local main is behind
+        (merged / "node_modules").mkdir()
+        (merged / "node_modules" / "dep.js").write_text("ignored\n")  # ignored files do not count
+        dirty = make("dirty")
+        (dirty / "notes.txt").write_text("keep me\n")
+        unpushed = make("unpushed", {"u.py": "u\n"})
+        pushed = make("pushed", {"p.py": "p\n"})
+        git(pushed, "push", "-q", "origin", "pushed")
+        squashed = make("squashed", {"q.py": "q\n"})
+        opened = make("opened", {"o.py": "o\n"})
+        git(opened, "push", "-q", "origin", "opened")
+        recent = make("recent")
+        busy = make("busy")
+        live = make("live-lock")
+        dead = make("dead-lock")
+        odd = make("odd-lock")
+        outside = make("outside", where=base)
+        git(repo, "branch", "worktree-agent-old", "main", date=OLD)
+        git(repo, "branch", "worktree-agent-wip", "unpushed", date=OLD)
+        git(repo, "branch", "worktree-agent-new", "main")  # made just now: may be about to be used
+        me = subprocess.run(["ps", "-o", "lstart=", "-p", str(os.getpid())], capture_output=True, text=True).stdout
+        git(repo, "worktree", "lock", "--reason", f"claude agent x (pid {os.getpid()} start {' '.join(me.split())})", str(live))
+        git(repo, "worktree", "lock", "--reason", "claude agent y (pid 999999 start Mon Jan  1 00:00:00 2024)", str(dead))
+        git(repo, "worktree", "lock", "--reason", f"agent z (pid {os.getpid()} start 2026-12-06T09:00Z)", str(odd))
+        for path in places.iterdir():
+            age(path, git(path, "rev-parse", "--absolute-git-dir").strip())
+        age(outside, git(outside, "rev-parse", "--absolute-git-dir").strip())
+        (recent / "app.py").write_text("x = 1\n")  # same text: clean, but touched now
+
+        tip = lambda b: git(repo, "rev-parse", b).strip()
+        prs = {"squashed": [{"number": 7, "state": "MERGED", "headRefOid": tip("squashed"), "url": "u/7"}],
+               "opened": [{"number": 8, "state": "OPEN", "headRefOid": tip("opened"), "url": "u/8"}]}
+        wt.pull_requests = lambda root: prs
+        cwds = {str(busy / "sub")}
+        dry = wt.sweep(str(repo), apply=False, cwds=cwds, orca=(set(), None))
+        by = {Path(r["path"]).name: r for r in dry["worktrees"]}
+        want = {"merged": "remove", "dirty": "keep", "unpushed": "keep", "pushed": "remove", "squashed": "remove",
+                "opened": "keep", "recent": "keep", "busy": "keep", "live-lock": "keep", "dead-lock": "remove", "odd-lock": "keep",
+                "outside": "keep"}
+        for name, action in want.items():
+            check(by.get(name, {}).get("action") == action, f"{name}: want {action}, got {by.get(name)}")
+        reasons = {"dirty": "uncommitted", "unpushed": "not pushed", "opened": "PR #8 is open",
+                   "recent": "last 6 hours", "busy": "a process works in it", "live-lock": "its process is running",
+                   "outside": "--anywhere", "squashed": "PR #7 merged"}
+        for name, text in reasons.items():
+            check(text in by.get(name, {}).get("reason", ""), f"{name}: reason {by.get(name, {}).get('reason')!r}")
+        check(all(p.is_dir() for p in (merged, pushed, squashed)), "a dry run removes nothing")
+        fates = {Path(r["path"]).name: r["branch_action"] for r in dry["worktrees"] if r["action"] == "remove"}
+        check(fates == {"merged": "delete", "pushed": "keep", "squashed": "delete", "dead-lock": "delete"}, fates)
+        check(by["dead-lock"]["stale_lock"] and "pid 999999" in by["dead-lock"]["stale_lock"], by["dead-lock"])
+        orphans = {b["branch"]: b["action"] for b in dry["agent_branches"]}
+        check(orphans == {"worktree-agent-old": "delete", "worktree-agent-wip": "keep", "worktree-agent-new": "keep"},
+              orphans)
+
+        done = wt.sweep(str(repo), apply=True, cwds=cwds, orca=(set(), None))
+        gone = {Path(r["path"]).name for r in done["worktrees"] if r.get("result", "").startswith("removed")}
+        check(gone == {"merged", "pushed", "squashed", "dead-lock"}, f"removed: {gone}")
+        check(all("kept" not in r.get("result", "") for r in done["worktrees"]), done["worktrees"])
+        check(not merged.exists() and dirty.is_dir() and unpushed.is_dir() and outside.is_dir(), "the right folders went")
+        branches = git(repo, "branch", "--format=%(refname:short)").split()
+        check("merged" not in branches and "squashed" not in branches and "dead-lock" not in branches, branches)
+        check(all(b in branches for b in ("pushed", "unpushed", "worktree-agent-wip", "worktree-agent-new")), branches)
+        check("worktree-agent-old" not in branches, branches)
+        log = (repo / ".kit" / "lead" / "worktrees.md").read_text()
+        check(log.count("\n- ") == 4 and "PR #7 merged u/7" in log and "branch pushed" in log
+              and "squashed work" in log, log)
+        check(str(repo) in git(repo, "worktree", "list"), "the main checkout stays")
+
+        again = wt.sweep(str(repo), apply=False, cwds=cwds, orca=(set(), None), anywhere=True)
+        out = {Path(r["path"]).name: r["action"] for r in again["worktrees"]}
+        check(out.get("outside") == "remove", f"--anywhere includes a sibling folder: {out}")
+        code, out, err = run(repo, "sweep", "--aply")
+        check(code == 2 and "unknown option --aply" in err, err)
+        code, out, _ = run(repo, "sweep", "-h")
+        check(code == 0 and "--anywhere" in out, out)
+        wt.pull_requests = lambda root: None
+        blind = wt.sweep(str(repo), apply=False, cwds=cwds, orca=(set(), None))
+        row = {Path(r["path"]).name: r for r in blind["worktrees"]}["unpushed"]
+        check("PR state unknown" in row["reason"] and row["action"] == "keep", row)
+    return failed
 
 
 if __name__ == "__main__":

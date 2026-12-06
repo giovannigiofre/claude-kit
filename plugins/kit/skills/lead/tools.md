@@ -22,3 +22,10 @@
 - **`python3 <kit>/hooks/scripts/worktrees.py`**: every linked worktree as merged, dirty, conflict, ready,
   stale or active, with a plan (remove, salvage, keep). It removes nothing: run the commands it prints for
   the `remove` rows after a merge, and push or bundle a `salvage` row before anything else.
+- **`worktrees.py sweep [--apply] [--all | <repo> ...]`**: removes the finished ones itself (a dry run
+  without `--apply`): clean, no process inside (lsof), untouched for 6 hours, not locked by a live
+  process, its commits in main, on a remote or in a merged or closed PR, no open PR. The branch goes
+  too only when it is merged or its PR finished with nothing more on it; stray `worktree-agent-*`
+  branches follow the same rule. One line per removed worktree lands in `.kit/lead/worktrees.md`.
+  Only the kit's places are swept (`.claude/worktrees`, Orca workspaces, temp folders) unless
+  `--anywhere`. Anything it keeps is listed with the reason: that list is what to tell the user.
