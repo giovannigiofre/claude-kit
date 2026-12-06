@@ -14,7 +14,7 @@ Checks, over every plugin in plugins/:
   - the lessons the SubagentStart hook hands a thread stay within SUBAGENT_LESSONS chars, and the
     ones SessionStart adds (with the kit's news lines and its coordinator line, itself within
     COORDINATOR_MAX) within SESSION_LESSONS;
-  - every `kit:x`, `kit-ui:x`, `kit-llm:x`, `kit-desktop:x`, `kit-web-ops:x` reference names a skill or agent that exists;
+  - every `kit:x`, `kit-ui:x`, `kit-llm:x`, `kit-web-ops:x` reference names a skill or agent that exists;
   - packaging: every script a hooks.json command names under ${CLAUDE_PLUGIN_ROOT} exists; no file
     under plugins/ holds a personal absolute path; no SKILL.md, agent or reference file holds
     invisible or bidirectional-control characters (see packaging() for the precise rules). These
@@ -53,7 +53,7 @@ PLUGINS = ROOT / "plugins"
 # work and went to plain kit:implementer threads 93 times in 30 days, never through kit-llm.
 # kit 4260 -> 4560 on 2026-12-06 for kit:designer (about 290 chars): it replaces the user-scope
 # ~/.claude/agents/designer.md (about 200 chars, removed by orca/install.sh), so about 90 more overall.
-ALWAYS_ON_BUDGET = {"kit": 4560, "kit-ui": 1300, "kit-llm": 1300, "kit-desktop": 1200, "kit-web-ops": 1200}
+ALWAYS_ON_BUDGET = {"kit": 4560, "kit-ui": 1300, "kit-llm": 1300, "kit-web-ops": 1200}
 MAX_DESCRIPTION = 1024
 SUBAGENT_LESSONS = 2400  # about 600 tokens, injected into every kit:implementer and kit:verifier
 SESSION_LESSONS = 1600  # about 400 tokens, added to the session start text

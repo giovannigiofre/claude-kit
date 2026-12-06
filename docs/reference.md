@@ -1134,7 +1134,6 @@ same model.
 | kit | `lead-routes-failure` | the Cloudflare cron error the owner pasted on 2026-10-25, as pasted ("È normale o c'è un errore?"): `kit:investigate` before any code, the cause in the field the last commit added, a regression test, production marked unverified |
 | kit-llm | `picks-llm-skill`, `optimize-needs-evals` | answer-quality and prompt-tuning requests measure first |
 | kit-llm | `builds-llm-tool`, `llm-edit-detected`, `injection-aware` | build discipline, the edit hook, the lethal trifecta |
-| kit-desktop | `drives-desktop-app-headless`, `desktop-evidence-stays-local` | a desktop build is checked through agent-desktop headless, with values read back; snapshots stay out of the PR |
 | kit-web-ops | `skills/web-ops/evals/evals.json` (skill-creator format, 3 prompts) | doctor and account check first, owner logins with `!`, no secret in chat, least-privilege tokens, read-back |
 
 ```bash
