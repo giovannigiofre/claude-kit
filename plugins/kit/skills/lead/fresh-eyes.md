@@ -41,6 +41,7 @@ at `medium`, a stronger reader than the writer it checks.
 | high risk: auth, payments or money, a data migration or deletion, security, legal or tax rules | `opus` | `medium` |
 | large or reads two ways | fresh eyes first, then by the rows above | |
 | Sonnet failed review twice, or once not `scope=local` | `opus` | `medium` |
+| UI or visual work (`kit:designer`): judging a look from screenshots is where Opus and Sonnet differ most, and the owner's picks are the costly rounds | `opus` (its default) | `medium` |
 
 Why: on the owner's items of 5-6 December Opus cost $11.00 an item and Sonnet $1.29, and both of
 Sonnet's verifier FAILs passed on Opus in one round (`kit-coder report`; Sonnet had the smaller

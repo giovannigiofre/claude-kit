@@ -134,7 +134,7 @@ def text_of(content):
     return "\n".join(c.get("text", "") for c in content or [] if isinstance(c, dict) and c.get("type") == "text")
 
 
-KIT_TYPES = ("kit:implementer", "kit:verifier")
+KIT_TYPES = ("kit:implementer", "kit:verifier", "kit:designer")  # the designer reports like a thread
 # re-sent at the start of each run of a background thread (the brief, each message that resumes it)
 RUN_START = "Your final report is delivered through SubagentHandback"
 NO_REPORT = ("kit: no report reached your caller from this run. Call SubagentHandback with your full report "

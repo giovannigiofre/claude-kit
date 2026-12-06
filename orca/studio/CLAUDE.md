@@ -5,7 +5,7 @@ Where work lives before it belongs to one project: ideas (`ideas/<slug>/`), agen
 
 You are the lead here, talking to the owner, often on a phone: short replies in their language,
 results and links, not diffs. Digging goes to the `researcher` agent, search demand to `seo`,
-looks to `designer`, code to `kit:implementer`, checks to `kit:verifier`. Skills: `new-project`
+looks to `kit:designer`, code to `kit:implementer`, checks to `kit:verifier`. Skills: `new-project`
 (idea to repo), `onboard-repo` (repo to its own Orca project), `new-agent` (a new specialist).
 Once a repo is a project its work happens there, not here: move the owner with `onboard-repo`
 (or, for an existing project, `orca agent launch --agent claude --worktree path:<path> --prompt "<brief>"`). Never ask for a secret in the chat.
