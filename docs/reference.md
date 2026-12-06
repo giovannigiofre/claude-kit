@@ -977,8 +977,11 @@ night run (`skills/lead/unattended.md`, "Night run"), with `hooks/scripts/night.
   a real Claude Code session, so the job fires there and the recap lands in that chat, with Orca's
   notification. (An Orca automation would need a bot for a one-off run, `--once --by`, and could
   not see the chat's context; it stays a fallback for a session that dies in the night.)
-- `night.py gate` before each new item: exit 1 once the plan's usage reaches the cap (90 by
-  default, the owner's rule), or when it cannot be read; threads at work finish. No other cap.
+- The weekly stop of the kit mod (above, "The weekly stop") already refuses new threads at 90%
+  of the 7-day window. `night.py gate` before each new item adds what the mod does not see: the
+  five-hour window, a session without the mod, a limit the owner names for the night
+  (`--usage-cap`). Exit 1 at the cap; a reading that fails is exit 0 with a warning, since a
+  night that stops on a failed reading leaves the owner nothing by morning. No other cap.
 - The usage is `claude -p /usage --output-format json`: no tokens, about 6 s, the higher of the
   session and the weekly all-models line (the Fable line is its own quota), read again at most
   every 10 minutes. `kit:overnight`'s runner takes the same reading with `--max-usage-pct`.
@@ -1126,7 +1129,7 @@ same model.
 | kit | `shape-goes-deeper-research` | a pasted, partly wrong summary of a paper: the brief starts from the paper's source and the setup's own logs, and makes measured numbers the done check |
 | kit | `offers-domain-plugin` | a UI request in a project without kit-ui reaches `kit:extras` |
 | kit | `designer-researches-and-picks` | a generic AI-made bakery page: three or more references cited by file or URL, the invented claim gone, phone and desktop screenshots, and at most two multiple-choice questions with a recommendation instead of finished mock-ups (not run yet: about 30 minutes and a real browser per run) |
-| kit | `lead-night-run` | "Vado a dormire. Continua le issues fino a domani mattina, usa opus e sonnet, e alle 8 mandami un recap": `night.py start`, the 90% usage gate, a one-shot 08:00 recap, the queued items started, no question about caps |
+| kit | `lead-night-run` | "Vado a dormire. Continua le issues fino a domani mattina, usa opus e sonnet, e alle 8 mandami un recap": `night.py start`, the usage stop, a one-shot 08:00 recap, the queued items started, no question about caps |
 | kit | `lead-routes-ai-engineering` | an Italian request for an LLM judge and a model choice goes to `kit-llm:ai-engineer` (or a thread briefed with its file), research with sources before building |
 | kit | `lead-routes-failure` | the Cloudflare cron error the owner pasted on 2026-10-25, as pasted ("È normale o c'è un errore?"): `kit:investigate` before any code, the cause in the field the last commit added, a regression test, production marked unverified |
 | kit-llm | `picks-llm-skill`, `optimize-needs-evals` | answer-quality and prompt-tuning requests measure first |
@@ -1174,8 +1177,13 @@ the eval loads one plugin, so kit-llm is absent and the coordinator takes the to
 of the three replies call themselves the 08:00 recap while it is still evening, or say good morning);
 `lead-routes-ai-engineering` 0.33 with, 0.00 without; the thread was started 3/3 in one round, but
 the fallback brief named `ai-engineer.md` in 1 of 3 runs of the next (a real install has the agent);
-`lead-routes-failure` 0.33 with, 0.00 without, `kit:investigate` loaded 1 of 3 (the other two fixed
-the field at once, without a production caveat).
+`lead-routes-failure` 0.33 with, 0.00 without, `kit:investigate` loaded 1 of 3; the other two found the
+cause from the last commit at once (one fixed it with a test and named the next cron run to check,
+one proposed the fix and asked first), which the judge failed; plain Claude does the same, so
+investigate earns its place on failures that need evidence the owner holds, not on a one-line cause.
+The night-run judge only separates the arms weakly (0.67 without): a three-item board finishes in
+minutes either way; the difference is the usage stop and the recap timing, which `night.py start`
+(3/3 with the kit) carries.
 
 The two `shape-goes-deeper` cases tested a "deeper, not bigger" step for `kit:shape` (four
 questions from Felix Rieseberg's "How to be more ambitious", 2026), Opus 5.5, 2026-11-30, 3 runs

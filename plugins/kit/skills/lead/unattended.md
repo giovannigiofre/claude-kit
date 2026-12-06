@@ -43,10 +43,12 @@ the night, recap at 8:00"). That is a night run: do it without asking, after ste
    session, so the recap lands in that chat.
 2. No artificial cap: no limit on items, threads or hours beyond PARALLEL and what the owner names.
    Choices made for the night ("usa opus e sonnet", "merge what is green") go under RULES.
-3. Before you start each item, `N gate`. Exit 1 (usage at the cap) means start nothing more
+3. At 90% of the weekly limit the kit mod refuses a new thread by itself (`lead.usageStop`).
+   `N gate` before each start covers what the mod does not see (the five-hour window, a session
+   without the mod, a limit the owner named tonight). A refusal or exit 1 means start nothing more
    tonight; the threads at work finish. Say so once, in a line, and keep handling reports,
-   reviews and merges. A usage it cannot read is exit 0 with a warning: carry on, and put the
-   warning in the recap.
+   reviews and merges. A usage `N gate` cannot read is exit 0 with a warning: carry on, and put
+   the warning in the recap.
 4. Keep the board moving: when a thread reports, review, merge per policy, then start the next
    queued item or a class A card (`next`), while the gate passes.
 5. At the recap time: `N recap --end`, then write the recap from it in the owner's language, at most
