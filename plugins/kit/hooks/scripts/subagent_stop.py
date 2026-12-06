@@ -10,8 +10,9 @@ distiller then runs in the background). One seen again after it was delivered to
 counts as a miss.
 
 Any subagent briefed with `ITEM: <id>` also gets a `cost` line on that item: the input, output,
-cache read and cache write tokens its transcript records, its tool calls, and its active minutes:
-the gaps between its entries, each counted up to five minutes (usage_of).
+cache read and cache write tokens its transcript records, its tool calls, its active minutes (the
+gaps between its entries, each counted up to five minutes), the model and effort it ran on, its
+list price in dollars and its agent type (usage_of): models.py compares them per model and effort.
 
 The verdict is parsed from the verifier's report (`VERDICT:` and the items under PROBLEMS):
 its final message, else, since a worker hands its report back through the SubagentHandback tool,
@@ -311,8 +312,10 @@ def usage_of(path):
     """A thread's token use from its transcript: {"in", "out", "cache_read", "cache_write", "tools",
     "minutes"}, or None when the transcript holds no usage record. Claude Code writes one line per
     content block of a reply, each carrying the whole reply's usage, so a reply is counted once by
-    its message id (else its request id). Tokens only: prices change, so no money figure."""
-    replies, tools, stamps = {}, set(), []
+    its message id (else its request id). Also "model" (the one most replies ran on), "effort" (the
+    last level a request was sent with) and "usd", the list price at this moment (models.dollars;
+    absent when a model has no price), so the next review can compare models and levels."""
+    replies, tools, stamps, models, effort = {}, set(), [], {}, ""
     try:
         with open(path, encoding="utf-8", errors="replace") as f:
             for n, line in enumerate(f):
@@ -329,7 +332,9 @@ def usage_of(path):
                 if row.get("type") != "assistant" or not isinstance(message, dict):
                     continue
                 if isinstance(message.get("usage"), dict):
-                    replies[message.get("id") or row.get("requestId") or n] = message["usage"]
+                    replies[message.get("id") or row.get("requestId") or n] = (message["usage"], str(message.get("model") or ""))
+                if isinstance(row.get("effort"), str) and row["effort"]:
+                    effort = row["effort"]
                 for c in message.get("content") or []:
                     if isinstance(c, dict) and c.get("type") == "tool_use":
                         tools.add(c.get("id") or f"{n}:{len(tools)}")
@@ -339,7 +344,17 @@ def usage_of(path):
         return None
 
     def total(key):
-        return sum(u.get(key) for u in replies.values() if isinstance(u.get(key), int))
+        return sum(u.get(key) for u, _ in replies.values() if isinstance(u.get(key), int))
+
+    try:
+        from models import dollars
+    except Exception:
+        dollars = lambda *_: None
+    usd = 0.0
+    for u, model in replies.values():
+        models[model] = models.get(model, 0) + 1
+        d = dollars(model, u)
+        usd = None if d is None or usd is None else usd + d
 
     # active time, not the span: a thread resumed for a second round showed 28.7 minutes for about
     # 15 of work, the hour between its rounds included. Each gap between entries counts up to IDLE_CAP.
@@ -357,13 +372,15 @@ def usage_of(path):
     gaps = ((b - a).total_seconds() for a, b in zip(times, times[1:]))
     minutes = round(sum(min(g, IDLE_CAP) for g in gaps) / 60, 1)
     return {"in": total("input_tokens"), "out": total("output_tokens"), "cache_read": total("cache_read_input_tokens"),
-            "cache_write": total("cache_creation_input_tokens"), "tools": len(tools), "minutes": minutes}
+            "cache_write": total("cache_creation_input_tokens"), "tools": len(tools), "minutes": minutes,
+            "model": max(models, key=models.get) if models else "", "effort": effort,
+            **({"usd": round(usd, 2)} if usd is not None else {})}
 
 
 IDLE_CAP = 300  # seconds: a longer gap between two transcript entries counts as five minutes
 
 
-def file_cost(root, transcript, agent_id=""):
+def file_cost(root, transcript, agent_id="", agent_type=""):
     """One `cost` LOG line on the item the thread's brief names: its token use so far (a resumed
     thread's transcript grows, so each line is its total to date; items.py status counts the
     latest line per agent). Nothing when the brief names no item or the transcript has no usage."""
@@ -374,8 +391,10 @@ def file_cost(root, transcript, agent_id=""):
         use = usage_of(transcript) if item_id and items.find(root, item_id) else None
         if not use:
             return
-        note = " ".join(f"{k}={use[k]}" for k in ("in", "out", "cache_read", "cache_write", "tools", "minutes"))
+        note = " ".join(f"{k}={use[k]}" for k in ("in", "out", "cache_read", "cache_write", "tools", "minutes",
+                                                   "model", "effort", "usd") if use.get(k) not in (None, ""))
         note += f" agent={agent_id}" if agent_id else ""
+        note += f" type={agent_type}" if agent_type else ""
         log = items.find(root, item_id) / "LOG.md"
         try:  # a second stop with nothing new: the same line again would only add noise
             if f"| cost | {note}\n" in log.read_text(encoding="utf-8"):
@@ -452,11 +471,11 @@ def main():
     # the payload counts whatever the transcript says; a missing one is looked for again first
     if (transcript and not data.get("stop_hook_active") and not report_in(data.get("last_assistant_message"), agent_type)
             and still_missing(transcript)):
-        file_cost(root, transcript, str(data.get("agent_id") or ""))  # a thread that never stops again keeps its cost
+        file_cost(root, transcript, str(data.get("agent_id") or ""), str(data.get("agent_type") or ""))  # a thread that never stops again keeps its cost
         print(json.dumps({"decision": "block", "reason": NO_REPORT}))
         return 0
     if transcript:  # before the report line, so the item's last event stays the report
-        file_cost(root, transcript, str(data.get("agent_id") or ""))
+        file_cost(root, transcript, str(data.get("agent_id") or ""), str(data.get("agent_type") or ""))
     if agent_type not in KIT_TYPES:
         return 0
     report = data.get("last_assistant_message") or ""

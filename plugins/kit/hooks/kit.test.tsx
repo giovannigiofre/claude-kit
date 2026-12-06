@@ -10,7 +10,8 @@ function world(on: On, files: Record<string, string> = {}, agents: any[] = [], e
   const written: Record<string, string> = {}
   on('session.cwd', () => ({ value: '/repo' }))
   on('session.surfaces', () => ({ value: ['terminal'] }))
-  on('session.usage', () => ({ value: { startedAt: 0, context: { window: 200000, percent: 12 }, rateLimits: [], cost: { usd: 1.5 } } }))
+  const usage = { rateLimits: [] as any[] } // the account's windows, which a test may move
+  on('session.usage', () => ({ value: { startedAt: 0, context: { window: 200000, percent: 12 }, rateLimits: usage.rateLimits, cost: { usd: 1.5 } } }))
   on('process.run', (_, e: any) => ({ value: { exitCode: exitCode(e.argv), stdout: stdout(e.argv), stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }))
   on('fs.read', (_, e: any) => {
     const text = written[e.path] ?? files[e.path]
@@ -31,7 +32,7 @@ function world(on: On, files: Record<string, string> = {}, agents: any[] = [], e
   on('agent.list', () => ({ value: agents }))
   on('command.register', (_, e: any) => ({ value: { command: e.name } }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
-  return { written, clock, merged }
+  return { written, clock, merged, usage }
 }
 
 function promptCatcher(on: On) {
@@ -499,4 +500,44 @@ test('a thread parked on a command that ended is woken for within minutes, and d
   mtimes['/tasks/a1.output'] = clock.now()
   await clock.advance(60 * 60_000)
   expect(texts.length).toBe(1)
+})
+
+// 2026-12-06, the owner's rule: at 90% of the weekly limit nothing new starts. The reading is the
+// account's 7-day window from the last API response; a verifier or a resumed thread still runs.
+test('at 90% of the weekly limit a new thread is refused; a verifier and a resume are not; kit.json moves the stop', async ($, on) => {
+  const { usage, clock } = world(on)
+  const lines: (string | undefined)[] = []
+  on('ui.status', (_, e) => {
+    lines.push(e.text)
+    return { value: undefined }
+  })
+  on('agent.spawn', () => ({ model: 'sonnet', agentId: 'a1' }))
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  const spawn = (extra: any) => ($ as any).agent.spawn({
+    tool_use_id: 't1', prompt: 'ITEM: B2', description: 'B2', subagentType: 'kit:implementer',
+    background: true, fork: false, parentModel: 'opus', provider: { plugin: 'engine', tier: 'core' }, ...extra,
+  })
+  expect((await spawn({})).agentId).toBe('a1') // no reading yet: nothing to go by, it starts
+  usage.rateLimits = [{ kind: 'five_hour', percentUsed: 99 }, { kind: 'seven_day', percentUsed: 89.9 }]
+  expect((await spawn({})).agentId).toBe('a1')
+  await clock.advance(15000)
+  expect(lines.at(-1)).toBe('$1.50 · week 90%')
+  usage.rateLimits = [{ kind: 'seven_day', percentUsed: 90 }]
+  const refused = await spawn({})
+  expect(refused.deny).toContain('weekly limit is at 90%')
+  expect((await spawn({ subagentType: 'kit:verifier' })).agentId).toBe('a1')
+  expect((await spawn({ resume: { agentId: 'a1' } })).agentId).toBe('a1')
+})
+
+test('kit.json lead.usageStop moves the weekly stop', async ($, on) => {
+  const { usage } = world(on, { '/repo/.claude/kit.json': JSON.stringify({ lead: { usageStop: 95 } }) })
+  on('agent.spawn', () => ({ model: 'sonnet', agentId: 'a1' }))
+  usage.rateLimits = [{ kind: 'seven_day', percentUsed: 93 }]
+  const spawn = () => ($ as any).agent.spawn({
+    tool_use_id: 't1', prompt: 'x', description: 'x', subagentType: 'Explore',
+    background: false, fork: false, parentModel: 'opus', provider: { plugin: 'engine', tier: 'core' },
+  })
+  expect((await spawn()).agentId).toBe('a1')
+  usage.rateLimits = [{ kind: 'seven_day', percentUsed: 95 }]
+  expect((await spawn()).deny).toContain('stop at 95%')
 })

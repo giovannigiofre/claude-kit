@@ -112,7 +112,7 @@ def snapshot_checks(tmp, check):
                 "agent_transcript_path": str(t1), "last_assistant_message": ""}, env)
     log = (lead / "items" / "login" / "LOG.md").read_text()
     # minutes are active time: the 12.5-minute wait before m2 counts as five
-    check("| cost | in=5 out=150 cache_read=3000 cache_write=510 tools=3 minutes=5.1 agent=a1\n" in log, log)
+    check("| cost | in=5 out=150 cache_read=3000 cache_write=510 tools=3 minutes=5.1 agent=a1 type=kit:implementer\n" in log, log)
     check(log.rstrip().splitlines()[-1].split(" | ")[1] == "reported", f"the report stays the last event: {log}")
     # a transcript without usage records: no cost line, the hook still files the report
     t2 = tmp / "agent-a2.jsonl"
@@ -245,7 +245,7 @@ def missing_config_checks(tmp, check):
     folder = repo / ".kit" / "lead" / "items" / "alpha"
     log = (folder / "LOG.md").read_text()
     check(code == 0 and (folder / "REPORT.md").read_text().startswith("STATUS: done"), f"REPORT.md filed: {err}")
-    check("| cost | in=3 out=100 cache_read=1000 cache_write=500 tools=2 minutes=3.0 agent=g1" in log, log)
+    check("| cost | in=3 out=100 cache_read=1000 cache_write=500 tools=2 minutes=3.0 agent=g1 type=kit:implementer" in log, log)
 
 
 def pr_source_checks(tmp, check):
@@ -351,7 +351,7 @@ def race_checks(tmp, check):
         return {"cwd": str(repo), "agent_type": "kit:verifier", "agent_id": "v9",
                 "agent_transcript_path": str(t), "last_assistant_message": last}
 
-    cost = "| cost | in=5 out=120 cache_read=1000 cache_write=500 tools=1 minutes=8.0 agent=v9\n"
+    cost = "| cost | in=5 out=120 cache_read=1000 cache_write=500 tools=1 minutes=8.0 agent=v9 type=kit:verifier\n"
     # truncated before the hand-back, the verdict in the payload: filed, no block
     item, t, folder = case("Alpha")
     code, out, err = stop_out(payload(t, VERDICT), env)

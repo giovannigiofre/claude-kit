@@ -144,6 +144,52 @@ def minutes_checks(tmp):
     assert minutes([a, "2026-11-14T10:01:00", c]) == 6.0, "a stamp without a zone is read as UTC"
 
 
+def model_checks(tmp):
+    """The cost line's model, effort and dollars: the model most replies ran on, the last effort a
+    request was sent with, and the list price with 1-hour cache writes priced as such; a model
+    without a price gives no dollars rather than a wrong figure."""
+    sys.path.insert(0, str(SCRIPT.parent))
+    import subagent_stop as ss
+    path = Path(tmp) / "model.jsonl"
+
+    def reply(tid, model, effort, usage):
+        return {"type": "assistant", "effort": effort, "message": {"id": tid, "model": model, "content": [], "usage": usage}}
+
+    big = {"input_tokens": 1_000_000, "output_tokens": 100_000, "cache_read_input_tokens": 1_000_000,
+           "cache_creation_input_tokens": 1_000_000, "cache_creation": {"ephemeral_1h_input_tokens": 1_000_000}}
+    rows = [reply("a", "claude-sonnet-5-5", "medium", big), reply("b", "claude-sonnet-5-5", "high", big)]
+    path.write_text("".join(json.dumps(r) + "\n" for r in rows))
+    use = ss.usage_of(path)
+    assert use["model"] == "claude-sonnet-5-5" and use["effort"] == "high", use
+    # per reply: 1M in $2 + 1M 1h write $4 + 1M read $0.10 + 100k out $1 = $7.10
+    assert use["usd"] == 14.2, use
+    rows.append(reply("c", "some-other-model", "low", big))
+    path.write_text("".join(json.dumps(r) + "\n" for r in rows))
+    assert "usd" not in ss.usage_of(path), "an unpriced reply leaves the line without dollars"
+    import models
+    assert models.base_id("claude-opus-5[1m]") == "claude-opus-5" and models.base_id("claude-opus-5-5") == "claude-opus-5-5"
+
+
+def report_checks(tmp):
+    """models.py: one row per starting model and effort, the first review verdict, the rounds to a
+    PASS, a move to another model, and dollars summed over every thread of the item."""
+    sys.path.insert(0, str(SCRIPT.parent))
+    import models
+    from pathlib import Path as P
+    log = [("t1", "cost", "in=1 out=1 model=claude-sonnet-5-5 effort=medium usd=1.00 type=kit:implementer agent=a1"),
+           ("t2", "verdict", "FAIL scope=local:x.py, agent v1"),
+           ("t3", "cost", "in=1 out=1 model=claude-opus-5-5 effort=medium usd=2.50 type=kit:verifier agent=v1"),
+           ("t4", "cost", "in=1 out=1 model=claude-opus-5-5 effort=medium usd=9.00 type=kit:implementer agent=a2"),
+           ("t5", "verdict", "PASS, reviewed abc1234, agent v1")]
+    row = models.item_row(P("/x/item-1"), log)
+    assert row["model"] == "sonnet-5-5" and row["ended_on"] == "opus-5-5" and row["usd"] == 12.5, row
+    other = models.item_row(P("/x/item-2"), [("t1", "cost", "model=claude-sonnet-5-5 effort=medium usd=0.50 type=kit:implementer"),
+                                             ("t2", "verdict", "PASS, agent v2")])
+    assert models.item_row(P("/x/old"), [("t1", "cost", "in=1 out=1 agent=a9")]) is None, "a line from before models is skipped"
+    [t] = models.table([row, other])
+    assert (t["items"], t["reviewed"], t["first_pass"], t["rounds_to_pass"], t["moved"], t["usd_per_item"]) == (2, 2, 1, 1.5, 1, 6.5), t
+
+
 def main():
     with tempfile.TemporaryDirectory() as tmp:
         server = dict(result("t0", "Command running in background"), toolUseResult={"backgroundTaskId": "bsrv"})
@@ -174,6 +220,8 @@ def main():
         item_checks(tmp)
     with tempfile.TemporaryDirectory() as tmp:
         minutes_checks(tmp)
+        model_checks(tmp)
+        report_checks(tmp)
     # the verifier's report since 1.16: a QUESTIONS block ends the PROBLEMS block (a question is not a
     # problem), and a preflight stop carries its reason after CANNOT_VERIFY
     sys.path.insert(0, str(SCRIPT.parent))

@@ -16,6 +16,32 @@ export const MAX_STRIKES = 3
 export const RETRY_DELAYS_MS = [15_000, 30_000, 60_000]
 const MIN = 60_000
 
+// The owner's weekly-limit rule: at this share of the 7-day window no new thread starts
+// (2026-12-06). kit.json `lead.usageStop` moves it; 100 or more turns the stop off.
+export const USAGE_STOP = 90
+// From this share the status line shows the week, so the stop is no surprise.
+export const USAGE_SHOW = 75
+
+export function usageStop(kit: any): number {
+  const v = kit && kit.lead && typeof kit.lead === 'object' ? kit.lead.usageStop : undefined
+  return typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : USAGE_STOP
+}
+
+// The 7-day window's share used, as the last API response reported it; undefined off a
+// subscription or before the session's first response (nothing to go by: nothing is stopped).
+export function weekUsed(rateLimits: readonly { kind: string; percentUsed: number }[] | undefined): number | undefined {
+  const w = (rateLimits || []).find(r => r && r.kind === 'seven_day')
+  return w && typeof w.percentUsed === 'number' && Number.isFinite(w.percentUsed) ? w.percentUsed : undefined
+}
+
+// A new thread is refused at the stop; a verifier is not new work (it reviews what already ran),
+// and a resumed thread or a fork is the same work going on.
+export function spawnRefusal(pct: number | undefined, stop: number, subagentType: string, resumed: boolean, fork: boolean): string | undefined {
+  if (pct === undefined || pct < stop || resumed || fork || /(^|:)verifier$/.test(subagentType || '')) return undefined
+  return `kit: the weekly limit is at ${pct}% (stop at ${stop}%, the owner's rule): start nothing new. ` +
+    `Finish and review what is already running, and tell the user; kit.json lead.usageStop moves the stop when they say so.`
+}
+
 // kit.json `watchdog`: each threshold overridable, a 0 turns that check off; anything that is
 // not a number >= 0 keeps the default.
 export function watchConfig(kit: any): Watch {

@@ -30,23 +30,38 @@ finds small gaps.
 
 ## Effort and model
 
-Effort is a level you set; within it the model decides how much to think, and it does not raise the
-level on its own. Start at `medium` (Anthropic's guidance for the current models) and change it for a
-reason you can name:
+Pick both per brief, from its risk, size and how clear it is, and pass them on the Agent call.
+`kit:implementer` runs on Sonnet at `medium` when the call names neither; `kit:verifier` on Opus
+at `medium`, a stronger reader than the writer it checks.
 
-- **`medium`, the agent's own model:** the default, and anything with an open question in it.
-- **`model: sonnet`, `medium`:** a small item with a checkable DONE WHEN and its PLACES listed. On three
-  fixtures here it passed 18 of 18 at about 40% of the cost and half the time (2026-11-13; small
-  sample, easy tasks). The strongest model at `low` is not the cheap option: it cost twice as much and
-  gave the one miss seen.
-- **`high`:** a bug in existing code, a flaky test, a change that has to find every caller or reader:
-  work where edge cases decide the result. An ambiguous item gets a better brief first, not more effort.
-- **After a `FAIL` that is not `scope=local`, or a `BLOCKED`:** read the brief again before anything
-  else; two failed rounds mean the brief is wrong. An item that went to the smaller model goes back
-  to the agent's own. Raise to `high` once, and only when the defect was a missed edge case or reader.
-  A new level or model is a new thread started from the rewritten brief: a message to the old thread
-  keeps the level it was started with.
+| The brief | model | effort |
+| --- | --- | --- |
+| clear DONE WHEN and PLACES, low or medium risk: the default | `sonnet` | `medium` |
+| a bug in existing code, a flaky test, a change that must find every caller or reader | `sonnet` | `high` |
+| high risk: auth, payments or money, a data migration or deletion, security, legal or tax rules | `opus` | `medium` |
+| large or reads two ways | fresh eyes first, then by the rows above | |
+| Sonnet failed review twice, or once not `scope=local` | `opus` | `medium` |
+
+Why: on the owner's items of 5-6 December Opus cost $11.00 an item and Sonnet $1.29, and both of
+Sonnet's verifier FAILs passed on Opus in one round (`kit-coder report`; Sonnet had the smaller
+items). Anthropic starts both models at `medium` for agentic coding: Opus 5.5 at `medium` beats
+Opus 5 at `high`, and Sonnet 5.5 at `low` is more likely to stop early or skip its checks, so no
+thread runs at `low`; `xhigh` and `max` only with a measured gain. Haiku is for read-only lookups,
+never for code.
+
+- An ambiguous item gets a better brief, not more effort or a bigger model.
+- After a `FAIL` that is not `scope=local`, or a `BLOCKED`, read the brief again first; two failed
+  rounds on Opus mean the brief is wrong: `needs-you`. A new level or model is a new thread from the
+  rewritten brief: a message to the old thread keeps what it started with.
+- A project whose CLAUDE.local.md turns on the DeepSeek coder or the Kimi reviewer uses them while
+  the OpenCode Go quota lasts; exit 10 (quota) or 14 (model unavailable) sends that item to the kit
+  agents by the table, without asking.
+- At 90% of the weekly limit the kit mod refuses new threads (`week N%` on the status line from
+  75%): finish and review what runs, and tell the user. Off a subscription there is no reading and
+  nothing is refused.
+- `python3 <kit>/hooks/scripts/models.py` prints, per starting model and effort, items, first-review
+  passes, rounds to PASS, moves to another model and dollars per item, from the `cost` lines the
+  kit writes: check the table against it when the user asks or every few weeks.
 - `EXPECT:` is for the stall watchdog. Size it to the item, and do not present it to the thread as
   time to fill or to beat: a stated time budget changes how carefully a model works.
 - The user said "use the strongest model for everything" (or the opposite): a RULES line on the board.
-

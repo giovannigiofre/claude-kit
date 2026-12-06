@@ -98,9 +98,9 @@ conversation, so the brief carries everything it needs:
 - the ship mode: `local` commits on its branch; `pr` also pushes and opens a PR with Intent,
   Evidence, Fixed along the way and Risk; `pr+fix` also watches CI and fixes failures;
 - the effort and model, passed on the Agent call ([fresh-eyes.md](fresh-eyes.md), "Effort and model"):
-  `medium` on the agent's own model by default; a small item with a checkable DONE WHEN and its PLACES
-  listed goes to `model: sonnet` at `medium`; `high` for a bug in existing code, a flaky test, or a
-  change that has to find every caller; scouts at `low`, the verifier at `medium` on its own;
+  Sonnet at `medium` by default, `high` for a bug, a flaky test or a change that must find every
+  caller, Opus for high risk (auth, money, data migrations, security, legal rules) and after
+  Sonnet failed review twice; scouts at `low`, the verifier on its own (Opus, `medium`);
 - the lines of [briefs.md](briefs.md) the work calls for: a migration, a tracked milestone,
   browser tests, UI text that shows what people typed;
 - for an item that is large, architectural or reads two ways, the fresh-eyes check first

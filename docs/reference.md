@@ -533,31 +533,38 @@ Threads start fresh: a `kit:implementer` sees its own system prompt, the project
 nothing of the coordinator's conversation. The brief is the whole channel. Two consequences the
 kit acts on:
 
-- **Effort per thread.** `kit:implementer` declares `effort: medium` (Opus 5.5's default): the
-  level its threads run at whatever the session's, so an `xhigh` session does not spawn `xhigh`
-  threads (and a `low` one still gets `medium` threads; since 2.1.317 a subagent on another
-  model falls back to that model's default anyway). The coordinator passes effort and, for a small item, a model on the Agent
-  call (`skills/lead/fresh-eyes.md`, "Effort and model"): `medium` on the agent's own model by default,
-  which is where Anthropic's guidance for the current models starts (within a level the model decides
-  how much to think; it does not raise the level itself); `model: sonnet` at `medium` for a small item
-  with a checkable DONE WHEN and its PLACES listed (18 of 18 passes on three fixtures at about 40% of
-  the cost, 2026-11-13: a small sample of easy tasks, and the strongest model at `low` cost twice as
-  much with the one miss seen); `high` for a bug in existing code, a flaky test or a change that has
-  to find every caller, not for an ambiguous item, which gets a better brief instead. After a `FAIL`
-  that is not `scope=local`, or a `BLOCKED`, the brief is re-read first, an item on the smaller model
-  goes back to the agent's own, and effort goes to `high` once, when the defect was a missed edge
-  case or reader. A new level is a new thread: the call value overrides the frontmatter and stays in effect
-  when the thread is resumed (sub-agents reference, Claude Code 2.1.292+); the values are `low`,
-  `medium`, `high`, `xhigh`, `max`. Scouts run at `low`, `kit:verifier` at `medium` (declared in
-  its frontmatter; it used to inherit the session's level). `CLAUDE_CODE_SUBAGENT_EFFORT`
-  (2.1.316) sets the level for subagents that name none, your own `.claude/agents` and the native
-  Explore and Plan agents; `CLAUDE_CODE_EFFORT_LEVEL` beats every frontmatter and call. Anthropic's
-  effort page puts subagents under `low` ("simpler tasks that need the best speed and lowest
-  costs, such as subagents") and says to run an effort sweep on your own evals rather than carry
-  a setting over. The sweep for the kit:
-  `CLAUDE_CODE_EFFORT_LEVEL=low claude plugin eval . --case lead-verifies-before-done --runs 3 ...`
-  against the same at `medium`, comparing pass rate and cost; change the default only on that
-  evidence.
+- **Model and effort per thread** (2.0.9, the owner's decision of 2026-12-06: Sonnet by default).
+  `kit:implementer` declares `model: sonnet`, `effort: medium`; `kit:verifier` declares `model:
+  opus`, `effort: medium`, so a Sonnet thread is reviewed by a stronger reader and a Fable session
+  does not spawn Fable reviewers. The coordinator picks per brief from risk, size and clarity and
+  passes them on the Agent call (`skills/lead/fresh-eyes.md`, "Effort and model"): Sonnet `medium`
+  by default; Sonnet `high` for a bug in existing code, a flaky test or a change that must find
+  every caller; Opus `medium` for high risk (auth, payments, data migrations, security, legal
+  rules) and after Sonnet failed review twice (or once not `scope=local`). The evidence, from the
+  owner's ledger (`~/.local/share/claude-kit/coder-ledger.jsonl`, 5-6 December 2026): Opus 48
+  items at $11.00 each, 2 verifier FAILs in 47; Sonnet 16 priced items at $1.29 each, 2 FAILs in
+  17, both passed on Opus in one round; Sonnet got the smaller items, so the gap is an upper
+  bound. Anthropic's guidance: Opus 5.5 defaults to `medium`, which beats Opus 5 at `high` on
+  coding; Sonnet 5.5 starts at `medium` for agentic coding and at `low` is more likely to stop
+  early or skip verifying, so no thread runs at `low`; `xhigh` and `max` only with a measured gain
+  ([effort](https://platform.claude.com/docs/en/build-with-claude/effort),
+  [models](https://platform.claude.com/docs/en/about-claude/models/overview),
+  [sub-agents](https://code.claude.com/docs/en/sub-agents),
+  [model config](https://code.claude.com/docs/en/model-config)). The call value overrides the
+  frontmatter and stays in effect when the thread is resumed (Claude Code 2.1.292+);
+  `CLAUDE_CODE_EFFORT_LEVEL` beats every frontmatter and call, and `CLAUDE_CODE_SUBAGENT_MODEL`
+  with `..._FORCE=1` overrides the model of every subagent. Each thread's `cost` line now carries
+  `model=`, `effort=`, `usd=` (list price, `hooks/scripts/models.py` PRICES) and `type=`;
+  `python3 hooks/scripts/models.py [--days N] [--json]` turns them into one row per starting
+  model and effort: items, first-review passes, rounds to PASS, moves to another model and
+  dollars per item. Check the table against it before changing it.
+- **The weekly stop.** The kit mod reads the account's 7-day window from Claude Code
+  (`session.usage().rateLimits`, the figure the status line's `rate_limits.seven_day` shows) at
+  every spawn: from 90% it refuses any new subagent but `kit:verifier`, a resume or a fork, and
+  the status line shows `week N%` from 75%. kit.json `lead.usageStop` moves the stop (100 turns it
+  off). The reading exists only on a Pro, Max or Ultra subscription and only after the session's
+  first response; without it nothing is refused, and a session without the mod (cloud, Remote
+  Control) has no stop.
 - **Fresh eyes on a brief** (`skills/lead/fresh-eyes.md`): for an item that is large,
   architectural or reads two ways, one read-only subagent gets the brief alone and returns a
   paraphrase, what it would have to guess, what DONE WHEN does not need, what exists to reuse
