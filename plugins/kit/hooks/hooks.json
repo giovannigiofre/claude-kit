@@ -16,7 +16,7 @@
     ],
     "SubagentStart": [
       {
-        "matcher": "^kit:implementer$",
+        "matcher": "^(kit:implementer|kit-llm:ai-engineer)$",
         "hooks": [
           {
             "type": "command",

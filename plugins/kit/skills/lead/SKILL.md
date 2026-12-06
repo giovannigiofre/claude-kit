@@ -65,13 +65,13 @@ you know". The kit mod holds a thread's interim notice (waiting on its own backg
 that reaches you anyway needs no reply: end the turn without a word.
 
 - **A question:** answer in place, from the board and the threads' reports.
-- **New work:** a change you can finish in a handful of tool calls you make yourself, on a branch;
-  otherwise one thread per independent piece. A follow-up in an area a thread is already working on goes to that thread
+- **New work:** a change you can finish in a handful of tool calls you make yourself, on a branch (a reported
+  failure through `kit:investigate`; LLM work is never that small: it goes to its thread); otherwise one thread per independent piece. A follow-up in an area a thread is already working on goes to that thread
   (SendMessage to its agent ID; it arrives even while a command runs). Say which thread got what.
   - Finding something out without changing code is a **scout** thread: a `kit:implementer` on a
     `--kind scout` item, briefed read-only; its report lands in the item's REPORT.md.
-  - Hours of grinding toward one measurable objective is **overnight**: without asking, run `I away on`, start
-    `kit:overnight`'s runner with `--worktree --push --detach`; when the user next writes, `I status` says how it ended.
+  - **A night run:** the user leaves the work for the night ("lavora stanotte", "fino a domani mattina", "recap at 8"):
+    without asking, follow [unattended.md](unattended.md) "Night run"; one measurable objective alone: `kit:overnight`.
 - **Unclear work:** when readings lead to different work or there is no checkable done, ask a
   few multiple-choice questions as `kit:shape` does, or put it under NEEDS YOU and start the rest.
 - **Steering** ("also X", "drop Y", "Z first"): SendMessage to the thread when it fits its brief;
@@ -81,19 +81,19 @@ that reaches you anyway needs no reply: end the turn without a word.
 
 ## Threads
 
-Start queued items while fewer than PARALLEL are working and the budget allows: `kit:implementer`
-(`kit:designer` for UI or visual work) in the background with `isolation: "worktree"` (cut from
-this session's repo at its default branch); keep the agent ID the call returns: it is how you
-SendMessage, TaskStop and log the thread (a name needs agent teams, off in the kit). Work in another repo: no isolation; the brief's
-first step is `git -C <repo> fetch && git -C <repo> worktree add -b <branch> <repo>-<id>
-origin/<default>` with `<repo>` absolute, and it names that repo's gate. No worktrees possible:
-one thread at a time in the main checkout, on its own branch. A thread sees nothing of this
-conversation, so the brief carries everything it needs:
+Start queued items while fewer than PARALLEL are working and the budget allows: `kit:implementer` (`kit:designer` for
+UI or visual work, `kit-llm:ai-engineer` for LLM calls, prompts, agents, evals, RAG or model choice: [tools.md](tools.md)
+when it is missing) in the background with `isolation: "worktree"` (cut from this session's repo at its default
+branch); keep the agent ID the call returns: it is how you SendMessage, TaskStop and log the thread (a name needs
+agent teams, off in the kit). Work in another repo: no isolation; the brief's first step is `git -C <repo> fetch &&
+git -C <repo> worktree add -b <branch> <repo>-<id> origin/<default>` with `<repo>` absolute, and it names that repo's
+gate. No worktrees possible: one thread at a time in the main checkout, on its own branch. A thread sees nothing of
+this conversation, so the brief carries everything it needs:
 
 - the goal and why, the DONE WHEN check, the scope and what is out of it, and `EXPECT: <minutes sized to the item>` (how
   long it should run) in the Agent prompt itself: the watchdog reads the prompt, not BRIEF.md;
-- the project rules and skills that apply. UI or LLM work whose kit plugin is missing here: offer
-  it first (`kit:extras`), then the skill file's absolute path. Thread facts go in a gitignored
+- the project rules and skills that apply: a reported failure names `kit:investigate`'s SKILL.md path;
+  UI work without kit-ui here: offer it first (`kit:extras`). Thread facts go in a gitignored
   `CLAUDE.local.md` listed in `.worktreeinclude`; `lead.notes` is yours only;
 - the ship mode: `local` commits on its branch; `pr` also pushes and opens a PR with Intent,
   Evidence, Fixed along the way and Risk; `pr+fix` also watches CI and fixes failures;

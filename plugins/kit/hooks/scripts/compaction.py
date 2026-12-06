@@ -261,6 +261,11 @@ def pre_compact(data):
     if err or config is None or data.get("agent_id"):
         return 0
     tidy_board(root, config)
+    try:
+        import corrections
+        corrections.capture(data)  # the coordinator's session can last days: count corrections now
+    except Exception:
+        pass
     if data.get("trigger") == "auto":
         reason = should_block(root, config, data.get("session_id"))
         if reason:

@@ -37,11 +37,12 @@ If the objective is vague, use `kit:shape` first.
 
 ## 2. Budget: defaults
 
-Do not ask. Unless the user named caps, use `--max-iterations 40 --max-usd 25`, and say so in
-your reply in one line, with how to change them. When the user says no budget, leave the caps
-out and pass `--no-caps`: the run then ends only on the stop condition, 3 failed iterations in a
-row, or Ctrl-C, and the reply says plainly that nothing caps it. A `--detach` run given no caps and
-no `--no-caps` takes 40 iterations and USD 25 by itself.
+Do not ask. Unless the user named caps, use `--max-usage-pct 90` alone: the run stops before the
+next iteration once the plan's usage (`claude -p /usage`, no tokens) reaches 90 %, and nothing
+else caps it (the owner's standing rule). Say so in one line, with how to change it. Caps the user
+names (iterations, USD, tokens, another percent) replace it. `--no-caps` drops every cap: the run
+ends only on the stop condition, 3 failed iterations in a row, or Ctrl-C. A `--detach` run given no
+cap at all takes 40 iterations and USD 25 by itself.
 
 Other knobs: `--max-tokens` (input + cache-write + output), `--iteration-usd` (cap per
 iteration), `--max-turns` (per iteration), `--max-failures` (default 3), `--effort` (`medium` is a
@@ -83,7 +84,7 @@ terminal or tmux window gets the same line without `--detach`. Example:
 
 ```
 python3 <kit>/skills/overnight/scripts/overnight.py "Pretend you are a 7-year-old, use the app end to end, fix the first usability problem you meet" \
-  --worktree ../app-overnight --max-iterations 40 --max-usd 25 --push --detach
+  --worktree ../app-overnight --max-usage-pct 90 --push --detach
 ```
 
 What each iteration does: one small step, the gate, then commit (`overnight #N: <summary>`)

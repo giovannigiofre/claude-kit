@@ -189,6 +189,23 @@ def test_budget_cap():
     assert "WARNING" not in out
 
 
+def test_plan_usage_cap():
+    """--max-usage-pct reads the plan's usage before each iteration (30, 60, 90 here) and stops at
+    the cap; a usage that cannot be read stops the run instead of running blind."""
+    d, fake = repo(["change"] * 10)
+    counter = d.parent / f"usage_{d.name}.py"
+    counter.write_text("import json, pathlib\n"
+                       f"p = pathlib.Path({str(d.parent / ('usage_' + d.name + '.n'))!r})\n"
+                       "n = int(p.read_text()) + 1 if p.exists() else 1\np.write_text(str(n))\n"
+                       "print(json.dumps({'result': f'Current week (all models): {30 * n}% used'}))\n")
+    out, end, _ = run(d, fake, "--max-usage-pct", "90", env_extra={"KIT_USAGE_CMD": f"{sys.executable} {counter}"})
+    assert end["iteration"] == 2 and "plan usage 90% reached" in end["stop_reason"], end
+    assert "plan usage 90%" in out and "WARNING" not in out, out
+    d, fake = repo(["change"] * 10)
+    _, end, _ = run(d, fake, "--max-usage-pct", "90", env_extra={"KIT_USAGE_CMD": "false"})
+    assert end["iteration"] == 0 and "could not be read" in end["stop_reason"], end
+
+
 def test_token_and_iteration_caps():
     d, fake = repo(["change"] * 10)
     _, end, _ = run(d, fake, "--max-tokens", "400")

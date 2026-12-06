@@ -10,6 +10,7 @@ After each iteration the runner, not the agent, decides what happens to the chan
 Caps are all optional: iterations, USD, tokens. With none set the run goes on until the stop
 condition holds or --max-failures consecutive iterations fail. A detached run with none set gets
 40 iterations and USD 25, since nobody is watching it; --no-caps runs it without.
+--max-usage-pct stops it before the next iteration once the plan's usage reaches that percent.
 The run's branch is never a protected one (the kit guard's protectedBranches, main and master by
 default, and the remote's default branch), and --push honours the owner's unattended push choice
 (kit.local.json lead.unattended.push): with `ask` the branch stays local and the notes say so.
@@ -378,7 +379,20 @@ def spend_cap_reached(args, state):
             or (args.max_tokens is not None and state["tokens"] >= args.max_tokens))
 
 
+def plan_usage():
+    """The plan's usage in percent, or None: night.py's reading (`claude -p /usage`, no tokens)."""
+    sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "hooks" / "scripts"))
+    import night
+    return night.read_usage()
+
+
 def cap_reached(args, state):
+    if args.max_usage_pct is not None:
+        used = plan_usage()
+        if used is None:
+            return "the plan's usage could not be read (claude -p /usage), so --max-usage-pct cannot hold"
+        if used >= args.max_usage_pct:
+            return f"plan usage {used:g}% reached --max-usage-pct {args.max_usage_pct:g}"
     if args.max_iterations and state["iteration"] >= args.max_iterations:
         return f"max iterations ({args.max_iterations})"
     if args.max_usd is not None and state["cost"] >= args.max_usd:
@@ -506,6 +520,8 @@ def main(argv=None):
     p.add_argument("--stop-when", help="natural-language condition that ends the run when it holds")
     p.add_argument("--max-iterations", type=int, default=None, help="cap on iterations (default: none)")
     p.add_argument("--max-usd", type=float, default=None, help="cap on total cost in USD (default: none)")
+    p.add_argument("--max-usage-pct", type=float, default=None,
+                   help="stop before an iteration once the plan's usage (claude -p /usage) is at this percent")
     p.add_argument("--max-tokens", type=int, default=None, help="cap on input+cache-write+output tokens (default: none)")
     p.add_argument("--iteration-usd", type=float, default=None, help="cap per iteration in USD (default: none)")
     p.add_argument("--max-failures", type=int, default=3, help="stop after this many consecutive failed iterations (default 3)")
@@ -550,7 +566,8 @@ def main(argv=None):
     given = {a.dest for a in p._actions
              if any(tok.split("=", 1)[0] in a.option_strings for tok in argv if tok.startswith("-"))}
     if args.detach and not args.resume and not args.no_caps and \
-            args.max_iterations is None and args.max_usd is None and args.max_tokens is None:
+            args.max_iterations is None and args.max_usd is None and args.max_tokens is None and \
+            args.max_usage_pct is None:
         args.max_iterations, args.max_usd = DETACH_CAPS
         argv += ["--max-iterations", str(DETACH_CAPS[0]), "--max-usd", f"{DETACH_CAPS[1]:g}"]
         print(f"overnight: no caps given for a detached run, so it stops at {DETACH_CAPS[0]} iterations or "
@@ -609,7 +626,8 @@ def main(argv=None):
     notes_path = run_dir / "notes.md"
     caps = [c for c in (args.max_iterations and f"{args.max_iterations} iterations",
                         args.max_usd is not None and f"USD {args.max_usd:.2f}",
-                        args.max_tokens is not None and f"{args.max_tokens} tokens") if c]
+                        args.max_tokens is not None and f"{args.max_tokens} tokens",
+                        args.max_usage_pct is not None and f"plan usage {args.max_usage_pct:g}%") if c]
     print(f"overnight: branch {state['branch']} in {root}")
     print(f"overnight: gate {gate or 'none (the agent checks itself)'}; caps: {', '.join(caps) or 'NONE'}"
           f"; stops after {args.max_failures} failures in a row"

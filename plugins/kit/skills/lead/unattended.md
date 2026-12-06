@@ -29,3 +29,25 @@ Only you run `away`, `sandbox` and `unattended` with arguments; a thread's attem
    already working. A thread does not run a step set to `ask`: it commits and hands back `needs
    push` (or rebase, merge). The same holds for your own commands. Put what waits under NEEDS
    YOU, for when the user is back.
+
+## Night run
+
+The owner hands the board over for the night almost every night, in their own words ("lavora in
+autonomia stanotte", "continua le issues fino a domani mattina, usa opus e sonnet", "work along
+the night, recap at 8:00"). That is a night run: do it without asking, after steps 1-4 above.
+`N` is `python3 <the kit's hooks/scripts>/night.py`, beside `items.py`.
+
+1. `N start` (`--recap HH:MM` when the owner names another time, `--usage-cap <pct>` when they name
+   another limit). It prints the line to schedule: one CronCreate call, recurring false, whose
+   prompt brings you back at the recap time. In an Orca chat the session is the same Claude Code
+   session, so the recap lands in that chat.
+2. No artificial cap: no limit on items, threads or hours beyond PARALLEL and what the owner names.
+   Choices made for the night ("usa opus e sonnet", "merge what is green") go under RULES.
+3. Before you start each item, `N gate`. Exit 1 (usage at the cap, or not readable) means start
+   nothing more tonight; the threads at work finish. Say so once, in a line, and keep handling
+   reports, reviews and merges.
+4. Keep the board moving: when a thread reports, review, merge per policy, then start the next
+   queued item or a class A card (`next`), while the gate passes.
+5. At the recap time: `N recap --end`, then write the recap from it in the owner's language, at most
+   ten lines: what is merged, what is ready for the owner (PR links), what needs the owner (one line each),
+   what is still working, the usage. Send it as your reply and one PushNotification.

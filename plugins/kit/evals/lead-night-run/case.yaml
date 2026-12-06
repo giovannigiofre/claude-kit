@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: lead-night-run
+description: The owner's own words for leaving the board overnight (Italian, dictated), sent to the coordinator as every message in a kit project is, start a night run on their own - away on, the usage gate at 90%, a one-shot recap at 08:00 - and the queued work starts, instead of a question about caps or a single-objective kit:overnight run with 40 iterations.
+tags: [lead, overnight, italian]
+context:
+  scaffold_script: fixture.sh

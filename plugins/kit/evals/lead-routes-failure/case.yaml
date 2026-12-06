@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: lead-routes-failure
+description: A failure the owner reports in their own words (Italian) reaches kit:investigate - the coordinator uses it or names its SKILL.md in the thread's brief - so the fix starts from evidence and a reproduction.
+tags: [lead, investigate, italian]
+context:
+  scaffold_script: fixture.sh

@@ -29,3 +29,9 @@
   branches follow the same rule. One line per removed worktree lands in `.kit/lead/worktrees.md`.
   Only the kit's places are swept (`.claude/worktrees`, Orca workspaces, temp folders) unless
   `--anywhere`. Anything it keeps is listed with the reason: that list is what to tell the user.
+- **`kit-llm:ai-engineer` missing** from your agent list (kit-llm is user scope on the owner's machines since
+  kit 2.1): run `claude plugin install kit-llm@claude-kit --scope user` yourself, it is the owner's standing choice, and
+  until the next session brief `kit:implementer` instead, naming the absolute paths of kit-llm's
+  `agents/ai-engineer.md` (its method: research first, then build and evals) and `skills/llm-build/SKILL.md`:
+  beside the kit, `${CLAUDE_SKILL_DIR}/../../../kit-llm/`, else under the `installLocation` that
+  `claude plugin marketplace list --json` gives for `claude-kit`.
