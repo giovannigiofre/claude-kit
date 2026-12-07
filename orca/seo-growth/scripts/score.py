@@ -4,7 +4,7 @@
   score.py <run dir> --project P [--today YYYY-MM-DD] [--state <project state dir>] [--out file]
 
 Reads, from the run dir: summary.json, pages.json, queries.json (admin API), news.json, rollouts.json,
-schema.json (optional). From the project state dir (default $SEO_GROWTH_HOME/<project>): ledger.jsonl and
+schema.json and audit.json (optional). From the project state dir (default $SEO_GROWTH_HOME/<project>): ledger.jsonl and
 panel/<date>.json (the AI-citation panel runs). From ../data: thresholds.json. From the site's repo (.claude/seo-growth/, see site_dir): site.json, calendar.json, panel.json.
 
 Writes candidates.json:
@@ -19,6 +19,7 @@ Writes candidates.json:
   evaluations  merged changes due for a verdict, with the freeze applied
   freeze       Google core/spam rollouts that are running or settling
   avoid        patterns that regressed before on this site: never repeat them
+  rank_moves   queries whose GSC position moved most against the previous 28 days (rank tracking, no SERP API)
 """
 
 import argparse
@@ -43,7 +44,7 @@ def site_dir(project: str) -> Path:
         return Path(os.environ["SEO_GROWTH_SITE"])
     repos = Path(os.environ.get("SEO_GROWTH_REPOS") or Path.home() / "Documents" / "repositories")
     return repos / project / ".claude" / "seo-growth"
-PREFERENCE = {"schema-fix": 1, "news-freshness": 2, "seasonal": 2, "decay": 3, "low-ctr": 3,
+PREFERENCE = {"schema-fix": 1, "tech-fix": 1, "news-freshness": 2, "seasonal": 2, "decay": 3, "low-ctr": 3,
               "striking-distance": 4, "internal-links": 4, "ai-citation": 4, "new-guide": 5}
 TITLE_TYPES = {"low-ctr"}
 
@@ -106,6 +107,7 @@ class Scorer:
         self.rollouts = read(run / "rollouts.json", {"parsed": False, "rollouts": []})
         self.news = (read(run / "news.json", {}) or {}).get("items", [])
         self.schema = read(run / "schema.json", {}) or {}
+        self.audit = read(run / "audit.json", {}) or {}
         self.ledger = ledger_mod.load(state / "ledger.jsonl")
         self.page_rows = self.pages.get("rows") or []
         self.query_rows = self.queries.get("rows") or []
@@ -259,11 +261,19 @@ class Scorer:
     def striking(self, curve) -> list[dict]:
         t = self.th["striking"]
         target = curve[t["target_bucket"]]["ctr"]
+        # The site's best page for a query decides whether it is in striking distance (OpenSEO's rule): when
+        # another of our pages already ranks above min_position for it, pushing this one competes with ourselves.
+        best = {c["query"]: min(p["position"] for p in c["pages"])
+                for c in self.queries.get("cannibalised") or [] if c.get("pages")}
         out = []
         for q in self.query_rows:
             if not (t["min_position"] <= q["position"] <= t["max_position"]) or q["impressions"] < t["min_impressions_28d"]:
                 continue
             if not q.get("topPage"):
+                continue
+            if best.get(q["query"], 99) < t["min_position"]:
+                self.dropped.append({"id": f"striking-distance:{q['topPage']}:{q['query']}",
+                                     "reason": f"another page of the site already ranks {best[q['query']]:.1f} for it"})
                 continue
             gain = q["impressions"] * max(0.0, target - ctr_of(q)) * t["success_rate"]
             out.append(self.cand("striking-distance", [q["topPage"]], gain,
@@ -409,6 +419,47 @@ class Scorer:
                                  issues=errs, impressions=row["impressions"]))
         return out
 
+    def tech_fixes(self) -> list[dict]:
+        """site_audit.py's errors on a page Google shows. Losing the page from the index (noindex, a canonical
+        to another URL) puts all its clicks at risk; the other errors score like a schema fix."""
+        t = self.th.get("tech") or {"min_page_impressions_28d": 100, "score": 20}
+        out = []
+        for p in self.audit.get("pages", []):
+            errs = [i for i in p["issues"] if i["severity"] == "error"]
+            row = self.by_path.get(p["path"])
+            if not errs or not row or row["impressions"] < t["min_page_impressions_28d"]:
+                continue
+            at_risk = row["clicks"] if any(i["code"] in ("noindex", "canonical-elsewhere", "canonical-multiple") for i in errs) else 0
+            out.append(self.cand("tech-fix", [p["path"]], max(t["score"], at_risk), "; ".join(i["detail"] for i in errs),
+                                 issues=errs, impressions=row["impressions"], clicks=row["clicks"]))
+        return out
+
+    def rank_moves(self) -> dict:
+        """Rank tracking from GSC itself: the queries whose average position moved most against the previous
+        28 days. Informational: decay acts on clicks, this says which queries moved first."""
+        t = self.th.get("rank_moves") or {"min_impressions_28d": 50, "min_positions": 3, "top": 5}
+        moves = []
+        for q in self.query_rows:
+            prev = (q.get("previous") or {}).get("position") if isinstance(q.get("previous"), dict) else None
+            if not isinstance(prev, (int, float)) or q["impressions"] < t["min_impressions_28d"]:
+                continue
+            delta = round(q["position"] - prev, 1)
+            if abs(delta) >= t["min_positions"]:
+                moves.append({"query": q["query"], "page": q.get("topPage"), "position": q["position"],
+                              "previous_position": prev, "change": delta, "impressions": q["impressions"]})
+        lost = sorted((m for m in moves if m["change"] > 0), key=lambda m: -m["change"] * m["impressions"])
+        gained = sorted((m for m in moves if m["change"] < 0), key=lambda m: m["change"] * m["impressions"])
+        return {"lost": lost[: t["top"]], "gained": gained[: t["top"]]}
+
+    def branded(self, prompt: str) -> bool:
+        """A prompt naming the site (its domain or the name before the TLD) says nothing about visibility:
+        OpenSEO keeps branded prompts out of its rates, and so does the panel."""
+        host = re.sub(r"^www\.", "", re.sub(r"^https?://", "", self.site.get("origin", "")).split("/")[0].lower())
+        stem = host.rsplit(".", 1)[0] if "." in host else host
+        names = {n.lower() for n in [host, stem, *(self.site.get("brand_names") or [])] if len(n) >= 3}
+        low = prompt.lower()
+        return any(re.search(r"(?<![\w-])" + re.escape(n) + r"(?![\w-])", low) for n in names)
+
     def ai_panel(self) -> tuple[list[dict], dict]:
         t = self.th["ai_panel"]
         panel = read(self.site_dir / "panel.json", {}) or {}
@@ -420,9 +471,10 @@ class Scorer:
             self.notes.append(f"AI panel: {len(runs)}/{t['runs_that_agree']} runs so far, no panel candidate yet")
             return [], info
         out, unranked = [], []
+        brand = {p["id"] for p in panel if p.get("branded") or self.branded(p.get("prompt", ""))}
         for p in panel:
             res = [next((x for x in (run.get("results") or []) if x.get("id") == p["id"]), None) for run in last]
-            if any(x is None for x in res) or not p.get("page"):
+            if any(x is None for x in res) or not p.get("page") or p["id"] in brand:
                 continue
             if all(x.get("cited") is False for x in res):
                 # A page that does not rank is not cited because it does not rank: that is a ranking
@@ -436,15 +488,33 @@ class Scorer:
                 out.append(self.cand("ai-citation", [p["page"]], t["score"],
                                      f"not cited in {t['runs_that_agree']} panel runs in a row for: {p['prompt']}",
                                      prompt_id=p["id"], prompt=p["prompt"], cited_instead=comps[:8],
+                                     mentioned_runs=sum(1 for x in res if x.get("mentioned")),
                                      position=row["position"], impressions=row["impressions"]))
         if unranked:
             self.notes.append(f"AI panel: {len(unranked)} uncited prompt(s) whose page ranks below "
                               f"{t.get('page_max_position')} or has under {t.get('page_min_impressions_28d')} "
                               f"impressions: a ranking problem, no candidate ({', '.join(unranked[:5])})")
-        cited = sum(1 for x in (last[-1].get("results") or []) if x.get("cited"))
-        info["last_run"] = runs[-1].stem
-        info["cited_last_run"] = f"{cited}/{len(last[-1].get('results') or [])}"
+        info.update(self.panel_summary(runs, brand))
         return out, info
+
+    def panel_summary(self, runs, brand: set) -> dict:
+        """Neutral prompts only: cited and mentioned (named in the answer without a link) per run, and the
+        domains cited where the site is not (a share of voice by count, as OpenSEO's tracker reports it)."""
+        trend = []
+        for r in runs[-6:]:
+            res = [x for x in (read(r, {}).get("results") or []) if x.get("id") not in brand]
+            trend.append({"run": r.stem, "prompts": len(res), "cited": sum(1 for x in res if x.get("cited")),
+                          "mentioned": sum(1 for x in res if x.get("mentioned"))})
+        last = [x for x in (read(runs[-1], {}).get("results") or []) if x.get("id") not in brand]
+        counts: dict[str, int] = {}
+        for x in last:
+            if not x.get("cited"):
+                for c in set(x.get("competitors") or []):
+                    counts[c] = counts.get(c, 0) + 1
+        return {"last_run": runs[-1].stem, "branded_prompts": sorted(brand),
+                "cited_last_run": f"{trend[-1]['cited']}/{trend[-1]['prompts']}",
+                "mentioned_last_run": f"{trend[-1]['mentioned']}/{trend[-1]['prompts']}", "trend": trend,
+                "cited_instead": [{"domain": k, "prompts": v} for k, v in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))[:5]]}
 
     def passed(self, c) -> str | None:
         """A candidate an earlier run read and passed on (ledger.py pass) stays out until its re-check
@@ -506,6 +576,13 @@ class Scorer:
         if isinstance(n404, (int, float)) and isinstance(p404, (int, float)) and n404 >= t.get("status404_min", 200) \
                 and p404 and (n404 - p404) / p404 * 100 >= t.get("status404_rise_pct", 50):
             out.append(f"404 responses rose from {p404} to {n404} in a week (Cloudflare): look for a broken link or a removed page")
+        for i in self.audit.get("site") or []:
+            out.append(f"{i['detail']} (check that this is wanted)")
+        if "tech-fix" not in self.site.get("allowed_types", []):
+            stuck = [x["id"] for x in self.dropped if x["id"].startswith("tech-fix:") and "not allowed" in x["reason"]]
+            if stuck:
+                out.append(f"{len(stuck)} page(s) with technical errors (audit.json: {', '.join(x[9:] for x in stuck[:3])}); "
+                           "tech-fix is not in site.json allowed_types, so the loop leaves them: add it, or fix them by hand")
         return out
 
     def panel_due(self) -> bool:
@@ -572,7 +649,7 @@ class Scorer:
                                  for k in ("aiReferrals", "aiCrawls")}
         winners = self.above_curve(curve)
         panel_cands, out["ai_panel"] = self.ai_panel()
-        raw = (self.schema_fixes() + self.news_items(curve) + self.seasonal(curve) + self.decay(freeze)
+        raw = (self.schema_fixes() + self.tech_fixes() + self.news_items(curve) + self.seasonal(curve) + self.decay(freeze)
                + self.low_ctr(curve) + self.striking(curve) + self.internal_links(curve) + panel_cands)
         kept, seen = [], set()
         for c in raw:
@@ -615,7 +692,7 @@ class Scorer:
         out.update(decision=action, candidates=top, eligible=len(eligible),
                    also_eligible=[c["id"] for c in eligible if c not in top],
                    below_floor=below[:5], dropped=self.dropped, notes=self.notes,
-                   owner_notes=self.owner_notes(), panel_due=self.panel_due())
+                   owner_notes=self.owner_notes(), panel_due=self.panel_due(), rank_moves=self.rank_moves())
         return out
 
 

@@ -108,6 +108,7 @@ def pages(root: Path):
     if tsv.exists():
         for line in tsv.read_text().splitlines():
             name, _, path = line.partition("\t")
+            path = path.split("\t")[0]  # pull.sh adds the final URL as a third column
             f = root / name
             if f.exists():
                 yield path, f

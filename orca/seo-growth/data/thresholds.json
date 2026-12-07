@@ -21,6 +21,8 @@
   "news": {"min_cluster_impressions_28d": 50, "score": 25},
   "ai_panel": {"runs_that_agree": 3, "score": 20, "every_days": 28, "page_max_position": 10, "page_min_impressions_28d": 100},
   "schema": {"min_page_impressions_28d": 100, "score": 20},
+  "tech": {"min_page_impressions_28d": 100, "score": 20},
+  "rank_moves": {"min_impressions_28d": 50, "min_positions": 3, "top": 5},
   "evaluation": {"min_clicks_baseline": 20, "keep_pct": 10, "revert_pct": -20},
   "owner_notes": {"impressions_drop_7d_pct": 80, "impressions_drop_min_previous": 500, "status404_rise_pct": 50, "status404_min": 200}
 }

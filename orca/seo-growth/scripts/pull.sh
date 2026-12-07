@@ -5,8 +5,10 @@
 #   summary.json pages.json queries.json   admin API, analyst token (read-only + agent-report)
 #   feeds/<id>.xml  watch/<id>.html        official news (public, no auth)
 #   google-status.html                     Google Search Status ranking history (rollout freeze)
-#   html/<n>.html + html/_paths.tsv        the top pages' live HTML, for the schema lint
-# then normalises them (sources.py -> news.json, rollouts.json, watch.json; schema_lint.py -> schema.json)
+#   html/<n>.html + html/_paths.tsv        the top pages' live HTML, for the schema lint and the audit
+#   html/_links.tsv  robots.txt            their internal links' HTTP status, and the site's robots.txt
+# then normalises them (sources.py -> news.json, rollouts.json, watch.json; schema_lint.py -> schema.json;
+# site_audit.py -> audit.json)
 # and syncs the ledger with GitHub (ledger.py sync).
 #
 # --check: only read the token and call /admin/api/summary; prints "ok <status> autopilot=<bool>".
@@ -83,7 +85,7 @@ for f in json.loads(sys.argv[1]) or []:
 
 fetch_public "https://status.search.google.com/products/rGHU1u87FJnkP6W2GwMi/history" "$RUN/google-status.html"
 
-# The top 20 pages by impressions, for the schema lint.
+# The top 20 pages by impressions, for the schema lint and the audit (_paths.tsv: file, path, final URL).
 python3 -I -c '
 import json, sys
 d = json.load(open(sys.argv[1]))
@@ -91,12 +93,23 @@ rows = sorted(d.get("rows") or [], key=lambda r: -r.get("impressions", 0))[:20]
 for i, r in enumerate(rows):
     print(i, r["path"])
 ' "$RUN/pages.json" | while read -r n path; do
-  fetch_public "$ORIGIN$path" "$RUN/html/$n.html"
-  printf '%s\t%s\n' "$n.html" "$path"
+  # the URL curl ended on, after redirects: a page that redirects is not audited as the page it names
+  final="$(curl -sSfL --max-time 30 -A 'seo-growth/1 (+site owner monitoring)' -o "$RUN/html/$n.html" \
+    -w '%{url_effective}' "$ORIGIN$path" 2>>"$RUN/fetch-errors.txt")" || echo "fetch failed: $ORIGIN$path" >>"$RUN/fetch-errors.txt"
+  printf '%s\t%s\t%s\n' "$n.html" "$path" "$final"
 done > "$RUN/html/_paths.tsv"
+
+fetch_public "$ORIGIN/robots.txt" "$RUN/robots.txt"
+# The internal links on those pages, each fetched once (status only, 4 at a time, at most 200), for the
+# broken-link check in site_audit.py. A redirect is recorded as such, not followed.
+python3 -I "$HERE/site_audit.py" "$RUN/html" --origin "$ORIGIN" --list-links 2>>"$RUN/fetch-errors.txt" | head -200 \
+  | xargs -n 1 -P 4 sh -c 'printf "%s\t%s\n" "$(curl -s -o /dev/null -w "%{http_code}" --max-time 10 -A "seo-growth/1 (+site owner monitoring)" "$0")" "$0"' \
+  > "$RUN/html/_links.tsv" 2>>"$RUN/fetch-errors.txt" || true
 
 python3 -I "$HERE/sources.py" "$RUN" --state "$STATE"
 python3 -I "$HERE/schema_lint.py" "$RUN/html" --out "$RUN/schema.json" >/dev/null || true
+python3 -I "$HERE/site_audit.py" "$RUN/html" --origin "$ORIGIN" --links "$RUN/html/_links.tsv" \
+  --robots "$RUN/robots.txt" --out "$RUN/audit.json" >/dev/null || true
 # Open seo-growth PRs as GitHub has them (the cap and the open-PR-on-a-page rule count these, not the
 # ledger alone). If gh cannot answer, open_prs.json says so and score.py stops the run.
 if gh pr list --repo "$(site_field "$project" repo)" --label seo-growth --state open --limit 100 \

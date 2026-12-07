@@ -50,8 +50,11 @@ Method
    for each prompt in `SITE/panel.json`,
    one web search with the prompt exactly as written. Record whether
    the site's domain is among the cited or top results (`cited`), its
-   rank, and up to 5 other domains, in `STATE/panel/<today>.json` as
-   `{"date", "results": [{"id", "cited", "rank", "competitors"}]}`. No
+   rank, whether the answer names the site without citing it
+   (`mentioned`), and up to 5 other cited domains, in
+   `STATE/panel/<today>.json` as `{"date", "results": [{"id", "cited",
+   "mentioned", "rank", "competitors"}]}`. Prompts that name the site are
+   branded: score.py keeps them out of the rates and the candidates. No
    other searches for the panel. Then run score.py again. An uncited
    prompt whose page ranks below 10 is a ranking problem: score.py lists
    it in `notes`, never as a candidate.
@@ -83,12 +86,18 @@ Method
      (`register_in`), descriptive anchors.
    - schema-fix: fix the source of the mismatch, never add markup to
      chase a rich result (no FAQPage/HowTo pitch).
+   - tech-fix (site_audit.py's errors): fix the cause in the template
+     or the data (the page's own canonical, the hreflang set both ways,
+     the link's target), never by adding noindex or removing a page.
+     robots.txt is the owner's: a blocked crawler is an OWNER line.
    - never a page per city, canton or query variant; a new guide only
      within the site's weekly guide cap.
 6. Ship, in WORKTREE only, under the repo's CLAUDE.md and rules (listed
    in `SITE/site.json`): make the change on a new branch,
    build, run `python3 -I AGENT_DIR/scripts/schema_lint.py <built dist>`
-   and read the built HTML of the changed page. Commit with the repo's
+   and `python3 -I AGENT_DIR/scripts/site_audit.py <built dist> --origin
+   <origin>` (the changed page has no error it did not have live), and
+   read the built HTML of the changed page. Commit with the repo's
    git identity and no AI co-author lines. Write the PR body to a file
    OUTSIDE WORKTREE: `BODY=$(mktemp "${TMPDIR:-/tmp}/seo-growth-pr.XXXXXX")`
    (ship.sh refuses a body inside the repo, and a stray file there makes
@@ -117,7 +126,8 @@ Method
 7. Report to the site: write `RUN/report.json` in the Worker's shape
    (`runId` "seo-growth-PROJECT-<today>", `mode` "pulse", `status`
    ok | no-data | stopped, `summary` at most 3 lines, `findings` for the
-   candidates you weighed with decision act | watch | ignore, `actions`
+   candidates you weighed with decision act | watch | ignore, and the
+   `rank_moves.lost` queries as watch, `actions`
    for a PR you opened) and post it: `bash AGENT_DIR/scripts/report.sh
    PROJECT RUN/report.json`. Skip posting with RUN_DIR or when the token
    is missing. SHIP commit (evals): commit on the branch, push nothing,
