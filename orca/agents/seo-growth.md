@@ -98,6 +98,14 @@ Method
      robots.txt is the owner's: a blocked crawler is an OWNER line.
    - never a page per city, canton or query variant; a new guide only
      within the site's weekly guide cap.
+   - `evidence.bing` (the admin's free Bing data, when served): inbound
+     links and their anchors say which pages others already link to and
+     how they name them; Bing's query rows sit next to GSC's; keyword
+     research (weekly impressions, related searches) may inform the
+     wording of the page you change. It never makes a candidate, never
+     justifies a new page, a page per variant or a thin page, and a
+     Bing figure never goes on the page. `bing` in candidates.json says
+     what was served; its `unavailable` or empty parts are not a defect.
 6. Ship, in WORKTREE only, under the repo's CLAUDE.md and rules (listed
    in `SITE/site.json`): make the change on a new branch,
    build, run `python3 -I AGENT_DIR/scripts/schema_lint.py <built dist>`

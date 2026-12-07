@@ -418,6 +418,92 @@ class OwnerNotes(Case):
         self.assertEqual(self.score()["owner_notes"], [])
 
 
+class BingData(Case):
+    """The admin's free Bing data (GET /admin/api/bing, and the `bing` field of /queries and /pages): evidence on
+    the candidates GSC already made, never a candidate of its own."""
+
+    def add_bing(self, rows=True):
+        shutil.copy(FIX / "bing" / "fiscometro-bing.json", self.run / "bing.json")
+        if rows:
+            self.edit("queries.json", lambda d: d.update(bing={
+                "source": "bing", "hasData": True, "window": {"from": "2026-11-09", "to": "2026-12-06"},
+                "collectedAt": "2026-12-07T06:00:00Z", "total": 2,
+                "rows": [{"source": "bing", "query": "tredicesima netta", "clicks": 4, "impressions": 210, "ctr": 0.019, "position": 6.1},
+                         {"source": "bing", "query": "netto tredicesima 2026", "clicks": 1, "impressions": 90, "ctr": 0.011, "position": 9.0}]}))
+            self.edit("pages.json", lambda d: d.update(bing={
+                "source": "bing", "hasData": True, "window": {"from": "2026-11-09", "to": "2026-12-06"},
+                "collectedAt": "2026-12-07T06:00:00Z", "total": 1,
+                "rows": [{"source": "bing", "page": "https://fiscometro.it/tredicesima/", "path": "/tredicesima/", "type": "tool",
+                          "clicks": 5, "impressions": 300, "ctr": 0.017, "position": 6.4}]}))
+
+    def test_without_bing_nothing_changes(self):
+        out = self.score()
+        self.assertNotIn("bing", out)
+        self.assertFalse(any("bing" in c["evidence"] for c in out["candidates"]))
+
+    def test_links_rows_and_keywords_are_evidence(self):
+        self.add_bing()
+        out = self.score()
+        c = next(c for c in out["candidates"] if c["id"] == "low-ctr:/tredicesima/")
+        b = c["evidence"]["bing"]
+        self.assertEqual(b["inbound_links"], {"/tredicesima/": 3})
+        self.assertEqual(b["linking"]["/tredicesima/"][0]["anchor"], "calcolo tredicesima")
+        self.assertEqual(b["pages"][0]["impressions"], 300)
+        self.assertEqual(b["queries"][0], {"query": "tredicesima netta", "clicks": 4, "impressions": 210, "ctr": 0.019, "position": 6.1})
+        kw = b["keywords"]["tredicesima netta"]
+        self.assertEqual(kw["impressions_last_weeks"], 900)
+        self.assertEqual([r["query"] for r in kw["related"]], ["quando arriva la tredicesima", "tredicesima netta calcolo"])
+        self.assertIn("never a reason for a new page", b["keywords_rule"])
+        s = next(c for c in out["candidates"] if c["id"] == "striking-distance:/guide/forfettario-2027/:forfettario 2027")
+        self.assertIsNone(s["evidence"]["bing"]["keywords"]["forfettario 2027"]["related"])
+        self.assertTrue(out["bing"]["links"]["hasData"])
+        self.assertEqual(out["bing"]["keywords"]["market"], {"country": "it", "language": "it-IT"})
+        self.assertEqual(out["bing"]["queries"]["total"], 2)
+        self.assertEqual([q["query"] for q in out["bing"]["bing_only_queries"]], ["netto tredicesima 2026"])
+
+    def test_bing_never_makes_or_rescores_a_candidate(self):
+        before = {c["id"]: c["score"] for c in self.score()["candidates"]}
+        self.add_bing()
+        self.edit("bing.json", lambda d: d["keywords"]["keywords"][0]["related"].append(
+            {"query": "tredicesima netta pensionati", "impressions": 90000, "broadImpressions": 200000}))
+        after = self.score()
+        self.assertEqual({c["id"]: c["score"] for c in after["candidates"]}, before)
+        self.assertFalse(any("pensionati" in c["id"] for c in after["candidates"] + after["below_floor"]))
+
+    def test_admin_notes_and_a_refused_related_keywords_call(self):
+        self.add_bing(rows=False)
+        out = self.score()
+        self.assertIn("Bing links: partial counts: read 5 of 7 result pages", out["notes"])
+        owner = " | ".join(out["owner_notes"])
+        self.assertIn('GetRelatedKeywords "forfettario 2027": HTTP 400', owner)
+        self.assertIn("startDate/endDate", owner)
+        self.assertFalse(any("GetRelatedKeywords" in n for n in out["notes"]), "an owner note, not a run note")
+
+    def test_a_5xx_related_keywords_note_stays_a_run_note(self):
+        self.add_bing(rows=False)
+        self.edit("bing.json", lambda d: d["keywords"].update(notes=['GetRelatedKeywords "x": HTTP 503']))
+        out = self.score()
+        self.assertEqual(out["owner_notes"], [])
+        self.assertIn('Bing keywords: GetRelatedKeywords "x": HTTP 503', out["notes"])
+
+    def test_bing_not_served_is_a_note(self):
+        (self.run / "bing.json").write_text(json.dumps({"pulled": False, "why": "HTTP 404 on /admin/api/bing"}))
+        out = self.score()
+        self.assertEqual(out["decision"]["action"], "candidates")
+        self.assertEqual(out["bing"], {"unavailable": "HTTP 404 on /admin/api/bing"})
+        self.assertTrue(any("/admin/api/bing not read (HTTP 404" in n for n in out["notes"]))
+        self.assertEqual(out["owner_notes"], [])
+
+    def test_no_data_yet(self):
+        (self.run / "bing.json").write_text(json.dumps({"source": "bing", "site": "https://fiscometro.it",
+                                                        "links": {"hasData": False, "notes": []},
+                                                        "keywords": {"hasData": False, "notes": ["nessuna query del sito ancora (GSC o Bing)"]}}))
+        out = self.score()
+        self.assertFalse(out["bing"]["keywords"]["hasData"])
+        self.assertFalse(any("bing" in c["evidence"] for c in out["candidates"]))
+        self.assertIn("Bing keywords: nessuna query del sito ancora (GSC o Bing)", out["notes"])
+
+
 class Precheck(Case):
     """orca/scripts/seo_growth_precheck.sh end to end, with pull.sh and report.sh stubbed in a kit
     checkout made from a temp origin: it remakes a missing checkout, skips (exit 1) with the decision
@@ -840,11 +926,18 @@ a = sys.argv[1:]
 log = os.environ["STUB_LOG"]
 with open(log, "a") as f:
     f.write(json.dumps(a) + "\n")
-hdr = next(a[i + 1][1:] for i, x in enumerate(a) if x == "-H" and a[i + 1].startswith("@"))
+hdr = next((a[i + 1][1:] for i, x in enumerate(a) if x == "-H" and a[i + 1].startswith("@")), None)
+if hdr is None:  # a public fetch (feeds, pages, robots.txt): offline, it fails like a network error
+    sys.exit(22)
 ok = hashlib.sha256(open(hdr).read().strip().encode()).hexdigest() == os.environ["STUB_EXPECT_SHA"]
 out = a[a.index("-o") + 1]
+url = next((x for x in a if x.startswith("http")), "")
 code = os.environ.get("STUB_CODE", "200") if ok else "401"
-open(out, "w").write(json.dumps({"status": "ok", "site": "https://fiscometro.it", "autopilot": {"enabled": True}}))
+body = {"status": "ok", "site": "https://fiscometro.it", "autopilot": {"enabled": True}}
+if url.endswith("/admin/api/bing") and ok:
+    code = os.environ.get("STUB_BING_CODE", code)
+    body = {"source": "bing", "links": {"hasData": False}, "keywords": {"hasData": False}}
+open(out, "w").write(json.dumps(body))
 sys.stdout.write(code)
 """
 
@@ -975,6 +1068,28 @@ class TokenStubs(Case):
         self.assertIn("POST", calls[0])
         self.assertNotIn("--retry", calls[0])
         self.assertNotIn(FAKE_TOKEN, p.stdout + p.stderr)
+
+    def full_pull(self, **env):
+        self.stub("gh", "#!/bin/sh\nexit 1\n")  # no GitHub from a test
+        p = self.sh("bash", str(SCRIPTS / "pull.sh"), "fiscometro", "--date", "2026-12-07", env={**self.env, **env})
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr[-2000:])
+        self.assertNotIn(FAKE_TOKEN, p.stdout + p.stderr)
+        run = self.tmp / "state" / "fiscometro" / "run" / "2026-12-07"
+        return run, json.loads((run / "bing.json").read_text()), (run / "fetch-errors.txt").read_text()
+
+    def test_pull_saves_the_admin_bing_data(self):
+        run, bing, errors = self.full_pull()
+        self.assertEqual(bing["source"], "bing")
+        self.assertNotIn("/admin/api/bing", errors)
+        self.assertTrue(any(c[-1].endswith("/admin/api/bing") and c[c.index("-H") + 1].startswith("@") for c in self.calls()),
+                        "read with the same header file as the other admin calls")
+
+    def test_a_missing_bing_endpoint_is_a_note_not_a_failure(self):
+        for code in ("404", "403", "500"):
+            run, bing, errors = self.full_pull(STUB_BING_CODE=code)
+            self.assertEqual(bing, {"pulled": False, "why": f"HTTP {code} on /admin/api/bing"})
+            self.assertIn(f"/admin/api/bing answered HTTP {code}", errors)
+            self.assertTrue((run / "summary.json").exists(), "the rest of the pull stands")
 
     def test_unknown_project(self):
         p = self.sh("bash", str(SCRIPTS / "pull.sh"), "nope", "--check")
