@@ -2,10 +2,34 @@
 # Installs or updates the kit's Orca side on this machine. Safe to re-run; pass --dry-run to see it.
 # Copies the specialists to ~/.claude/agents, Studio's skills to ~/Documents/studio, keeps a clean
 # checkout of origin/main for the routines, and moves nothing that belongs to Omnigent (it copies).
+# Copies the project bots' skills (bot-skills/*) into ~/.orca/bots/<project>/skills/, one folder per
+# skill, for each bot named after an Orca project; it never touches SOUL.md, MEMORY.md or bot.json.
 set -e
 HERE=$(cd "$(dirname "$0")" && pwd)
 D="$HOME/.local/share/claude-kit"; S="$HOME/Documents/studio"; KIT="${KIT_REPO:-$HOME/Documents/repositories/claude-kit}"
-[ "$1" = --dry-run ] && { echo "agents -> ~/.claude/agents; studio -> $S/.claude/skills, $S/CLAUDE.md, $S/repos.md; state -> $D"; exit 0; }
+DRY=; [ "$1" = --dry-run ] && DRY=1
+# Orca's projects, one path each (`orca repo list` prints id, name, path).
+PROJECTS=$(orca repo list 2>/dev/null | awk '{print $NF}')
+# Project bots: a bot folder with a bot.json whose name is an Orca project's folder name. Studio and
+# Growth are bots for the whole machine, never project bots, even if a project takes their name.
+project_bots() {
+  for b in "$HOME"/.orca/bots/*/; do
+    n=$(basename "$b"); [ -f "$b/bot.json" ] || continue
+    case "$n" in studio|Studio|growth|Growth) continue ;; esac
+    if echo "$PROJECTS" | sed 's#/*$##; s#.*/##' | grep -qxF "$n"; then echo "$n"; fi
+  done | sort -u
+}
+install_bot_skills() {
+  project_bots | while read -r n; do
+    for k in "$HERE"/bot-skills/*/; do
+      k=$(basename "$k"); t="$HOME/.orca/bots/$n/skills/$k"; [ -f "$HERE/bot-skills/$k/SKILL.md" ] || continue
+      if [ -n "$DRY" ]; then echo "bot skill $k -> $t"; continue; fi
+      mkdir -p "$HOME/.orca/bots/$n/skills"; rm -rf "$t"; cp -R "$HERE/bot-skills/$k" "$t"
+    done
+  done
+}
+[ -n "$DRY" ] && { echo "agents -> ~/.claude/agents; studio -> $S/.claude/skills, $S/CLAUDE.md, $S/repos.md; state -> $D"
+  install_bot_skills; exit 0; }
 mkdir -p "$HOME/.claude/agents" "$D/bin" "$S/.claude/skills"
 cp "$HERE"/agents/*.md "$HOME/.claude/agents/"
 # The designer moved into the kit plugin as kit:designer: remove the old copy this script put there.
@@ -14,12 +38,15 @@ cp "$HERE"/scripts/*.sh "$D/bin/" && chmod +x "$D"/bin/*.sh
 cp -R "$HERE"/studio/skills/. "$S/.claude/skills/"; cp "$HERE/studio/CLAUDE.md" "$S/CLAUDE.md"
 # Each Orca project's GitHub slug, for Studio's `gh -R` (Studio guesses wrong owners otherwise).
 { echo "# Projects and their GitHub repos (written by orca/install.sh; re-run it after adding one)"; echo
-  orca repo list 2>/dev/null | awk '{print $NF}' | while read -r p; do
+  echo "$PROJECTS" | while read -r p; do [ -n "$p" ] || continue
     u=$(git -C "$p" remote get-url origin 2>/dev/null) || continue
     echo "- $(basename "$p"): $(echo "$u" | sed -E 's#^.*github\.com[:/]##; s#\.git$##') ($p)"
   done; } > "$S/repos.md"
-[ -e "$D/main/.git" ] || git -C "$KIT" worktree add -q --detach "$D/main" origin/main
+# The routines and the bot skills read the kit from here: bring it to origin/main on every run.
+if [ -e "$D/main/.git" ]; then git -C "$D/main" fetch -q origin 2>/dev/null && git -C "$D/main" checkout -q --detach origin/main 2>/dev/null || echo "could not bring $D/main to origin/main"
+else git -C "$KIT" worktree add -q --detach "$D/main" origin/main; fi
+install_bot_skills
 # First install only: state from Omnigent. Never overwrites what is already here.
 if [ -d "$HOME/.omnigent/seo-growth" ] && [ ! -d "$D/seo-growth" ]; then cp -Rp "$HOME/.omnigent/seo-growth" "$D/seo-growth"; fi
 # Lessons live in the kit's ledger (~/.claude/kit-lessons); the old notes folder is folded by `lessons.py migrate`.
-echo "installed: $(ls "$HERE"/agents | wc -l | tr -d ' ') agents, Studio, $D"
+echo "installed: $(ls "$HERE"/agents | wc -l | tr -d ' ') agents, Studio, $D, bot skills in: $(project_bots | tr '\n' ' ')"
