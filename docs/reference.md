@@ -640,8 +640,9 @@ Orca-mode line in its place), no board or items (`items.py new`, `tidy` and `hol
 no kit notification and no overnight push, no compaction hold or board tidy. Gates, guard,
 implementer, verifier, designer, ai-engineer, lessons and night mode run as before. The same
 project in a terminal or a cloud session (no Orca variables) keeps `kit:lead` and its board, and
-another project opened in Orca keeps them unless its kit.json says `orca`. The bot's paragraph
-for PRs is in [orca/project-bot.md](../orca/project-bot.md).
+another project opened in Orca keeps them unless its kit.json says `orca`. The bot's procedures
+(workers, PRs, merges, overnight, lessons) are the skill `orca/bot-skills/project-lead/`, which
+`orca/install.sh` copies into every project bot; see [orca/project-bot.md](../orca/project-bot.md).
 
 ## Edits made through the shell
 
@@ -858,8 +859,8 @@ gives it about 300 characters: the owner's preferences, then its project's top l
 to ask "cosa hai imparato?" or "dimentica <id>" (kit:learn `learned`, `forget`). It also reads the
 bot's `MEMORY.md` and imports each dated line that reports what the owner said (it names the
 owner and has no `· from:` another agent) as a candidate, with the bot, file and date as its
-evidence, once per line. Orca owns `SOUL.md` and `MEMORY.md`: the kit never writes them; the
-paragraph a bot needs is in `orca/project-bot.md` for the owner to paste.
+evidence, once per line. Orca owns `SOUL.md` and `MEMORY.md`: the kit never writes them; how a
+project bot answers about lessons is in its `project-lead` skill, which `orca/install.sh` copies.
 
 **Control group**: one implementer thread in 5 (`KIT_LESSONS_CONTROL_EVERY`, 0 turns it off; the
 unit is the branch the brief names, else the thread) gets no lesson at all: no owner line, no repo
@@ -1181,6 +1182,7 @@ python3 tests/test_budget.py                 # text budgets, calm words, hooks.j
 python3 plugins/kit/hooks/tests/test_guard.py
 python3 plugins/kit/hooks/tests/test_gate.py
 python3 plugins/kit/hooks/tests/test_pr_wait.py
+python3 tests/test_orca_install.py          # orca/install.sh puts bot skills into project bots only
 python3 plugins/kit/hooks/tests/test_orca_mode.py
 python3 plugins/kit/hooks/tests/test_stop_check.py
 python3 plugins/kit/hooks/tests/test_bash_edits.py
