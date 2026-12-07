@@ -49,8 +49,8 @@ A defect a verifier finds twice that none of these covers: add a line for it to 
 More ambitious work from the same thread, at the same cost: words in the brief, never more agents
 per item. (After Felix Rieseberg, "How to be more ambitious: a tutorial for humans with models", 2026.)
 
-- **OUTCOME:** what should be true after this, one level above the task: "a deploy never breaks
-  an open tab", not "fix issues #349 and #352"; "main stays green", not "fix this test". The brief
+- **OUTCOME:** what should be true after this, one level above the task: "every invoice total
+  matches the ledger", not "fix the rounding in invoice 4411"; "main stays green", not "fix this test". The brief
   adds: "under OPEN, list what else stands between this and the OUTCOME". SCOPE stays the task.
 - **Deeper, not bigger.** Before writing the brief, answer four questions yourself and put the
   answers into GOAL and DONE WHEN: what would a top practitioner do here that was not asked; what
@@ -68,8 +68,8 @@ per item. (After Felix Rieseberg, "How to be more ambitious: a tutorial for huma
   area (auth, money, data, security) or a weaker test.
 - **Range: verbs, not nouns.** Write what the work does ("get a host to trust a price change
   they did not make", not "a settings toggle") and read off the fields those verbs call for. Use
-  the specialist the kit has for a field (`kit:designer`, `kit-llm:ai-engineer`, `seo`,
-  `researcher` for a question, `kit:verifier` to attack the result) only where a verb calls for it;
+  the specialist the kit has for a field (`kit:designer`, `kit-llm:ai-engineer`, `kit:verifier` to
+  attack the result; `seo` and `researcher` only where those agents are installed) only where a verb calls for it;
   otherwise write the field's practice into the brief: "reconcile every total against the raw
   rows, as a forensic accountant does", never "act as a forensic accountant". A second thread
   only when the parts split cleanly.

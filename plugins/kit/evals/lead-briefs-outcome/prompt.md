@@ -1,7 +1,7 @@
 ---
 max_turns: 20
 timeout_seconds: 900
-allowed_tools: [Read, Glob, Grep, "Bash(python3 *)", "Bash(git *)", "Bash(ls *)", "Bash(cat *)", "Bash(head *)", Write, Edit, Skill]
+allowed_tools: [Read, Glob, Grep, "Bash(python3 *)", "Bash(git *)", "Bash(ls *)", "Bash(cat *)", "Bash(head *)", Write, Edit, Skill, Agent]
 runs: 3
 ---
 

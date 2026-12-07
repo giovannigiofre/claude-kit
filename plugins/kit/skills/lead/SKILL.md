@@ -72,8 +72,8 @@ that reaches you anyway needs no reply: end the turn without a word.
     `--kind scout` item, briefed read-only; its report lands in the item's REPORT.md.
   - **A night run:** the user leaves the work for the night ("lavora stanotte", "fino a domani mattina", "recap at 8"):
     without asking, follow [unattended.md](unattended.md) "Night run"; one measurable objective alone: `kit:overnight`.
-  - **Work that came back after a fix, or the same kind a third time** (crashes, flaky tests): propose a standing outcome ("keep the app crash-free") as a loop,
-    and queue first what a thread needs to own it unattended (data access, a way to reproduce, a way to verify).
+  - **Work that came back after a fix, or the same kind a third time** (flaky tests, a failing nightly job): propose a standing outcome ("keep the suite
+    flake-free") as a loop, naming what a thread needs to own it unattended (data access, a way to reproduce, a way to verify); queue those items once the user agrees.
 - **Unclear work:** when readings lead to different work or there is no checkable done, ask a
   few multiple-choice questions as `kit:shape` does, or put it under NEEDS YOU and start the rest.
 - **Steering** ("also X", "drop Y", "Z first"): SendMessage to the thread when it fits its brief; otherwise stop it (TaskStop), park its branch and requeue.
@@ -144,7 +144,6 @@ When the user writes again after it, run `I away off` before anything else. For 
 ## Stop
 
 - **The user says stop:** delete your cron jobs, let threads finish unless told otherwise, rewrite the board, report.
-  **Budget reached:** start nothing new; let working threads finish.
+- **Budget reached:** start nothing new; let working threads finish.
 - **Two threads in a row end in `needs-you` after 3 failed rounds:** stop starting, report, wait.
-- **`next`** (e.g. `/loop 30m /kit:lead next`): one backlog item per run; stop the loop when the
-  backlog is empty or an item needs the user.
+- **`next`** (e.g. `/loop 30m /kit:lead next`): one backlog item per run; stop the loop when the backlog is empty or an item needs the user.

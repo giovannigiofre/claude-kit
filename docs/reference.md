@@ -591,9 +591,9 @@ teams gave about 1.6 points at about 30 times the cost.
 - **Altitude.** A brief for medium- or high-value work carries `OUTCOME:`, what should be true
   after it, one level above the task, and asks the thread to list under OPEN what else blocks
   that outcome; the scope stays the task. When work comes back after a fix, or the same kind comes a third time, the
-  lead (and the Orca project lead) proposes a standing outcome ("keep the app crash-free") as a
-  loop and first queues what a thread needs to own it unattended: data access, a way to
-  reproduce, a way to verify. (`skills/lead/SKILL.md`, `orca/bot-skills/project-lead/SKILL.md`.)
+  lead (and the Orca project lead) proposes a standing outcome ("keep the suite flake-free") as a
+  loop, naming what a thread needs to own it unattended (data access, a way to reproduce, a way to
+  verify); those items are queued only once the owner agrees. (`skills/lead/SKILL.md`, `orca/bot-skills/project-lead/SKILL.md`.)
 - **Depth.** Before writing such a brief, the lead or `kit:shape` answers the article's four
   "deeper, not bigger" questions (what a top practitioner would add, the rawest material, the
   field's methods and instruments, what outside the model proves it). DONE WHEN names an outside
@@ -602,18 +602,21 @@ teams gave about 1.6 points at about 30 times the cost.
   caps, the 90% weekly stop) and never as a shortcut in a high-risk area. `kit:investigate`
   treats a belief the team already holds as a hypothesis to refute from the raw data.
 - **Range.** Work is described as verbs, which name the fields it needs; the crew is the
-  specialists that exist (`kit:designer`, `kit-llm:ai-engineer`, `seo`, `researcher`,
-  `kit:verifier`), only where a verb calls for one. Otherwise the brief asks for a field's
+  specialists that exist (`kit:designer`, `kit-llm:ai-engineer`, `kit:verifier`; the Orca
+  agents `seo` and `researcher` only where installed), only where a verb calls for one. Otherwise the brief asks for a field's
   practice ("reconcile every total against the raw rows"), never a role to play.
 
 The lines live in `skills/lead/briefs.md` "Outcome, depth and range"; `kit:shape` step 4 and the
 lead's Threads list point there. The earlier test of the depth step alone in `kit:shape`
 (`shape-goes-deeper*`, 2026-11-30) found shape's DONE WHEN already carried the gain; this version
 moves the step to where threads are briefed and adds the outcome and standing-outcome lines.
-`lead-briefs-outcome` (Opus 5.5, 2026-12-07, 3 runs per arm): 1.00 with 2.4.0, 0.00 with 2.3.5,
-0.00 without the kit. With 2.3.5 the briefs were already sound (raw events counted, a failing-first
-test) but none proposed a standing outcome with what a thread needs to own it, and none named an
-outcome above the two issues; without the kit, no outside judge either.
+`lead-briefs-outcome` (Opus 5.5, 2026-12-07, 3 runs per arm, Agent allowed so starting the thread
+can fail the case, the grader free of the kit's own examples): 0.67 with 2.4.0, 0.00 with 2.3.6,
+0.00 without the kit; no run started the thread. With 2.3.6 the briefs were already sound (raw
+events counted, a failing-first test) but none proposed a standing outcome with what a thread
+needs to own it; the 2.4.0 miss wrote a full brief without that proposal. Runs, replies and judge
+votes: `docs/evals/lead-briefs-outcome-2026-12-07.json`. An earlier round (1.00 / 0.00 / 0.00) is
+not counted: briefs.md's OUTCOME example was this case's scenario and the grader quoted it.
 
 ## The gate record
 

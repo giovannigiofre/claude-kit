@@ -40,9 +40,9 @@ checkout of the kit's main branch.
   OPEN, list what else blocks the OUTCOME"; DONE WHEN judged outside the worker (a command, a test,
   a measurement against its baseline, real data); the field's methods and raw material named. Same
   worker, same model: ambition is in the spec, not in more workers.
-- Work that came back after a fix, or the same kind a third time (crashes, flaky tests): propose to the owner a standing
-  outcome ("keep the app crash-free"), and open items first for what a worker needs to own it
-  unattended: access to the data, a way to reproduce, a way to verify.
+- Work that came back after a fix, or the same kind a third time (flaky tests, a failing nightly job): propose to the
+  owner a standing outcome ("keep the suite flake-free") as a Needs you decision, naming what a worker needs to own
+  it unattended: access to the data, a way to reproduce, a way to verify. Open those items only once he agrees.
 
 ## Verifying and telling the owner
 
