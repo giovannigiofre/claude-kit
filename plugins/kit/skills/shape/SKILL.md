@@ -13,7 +13,7 @@ asking as little as possible. (Method adapted from mattpocock/skills `grilling`,
 a decision tree, a recommended answer per question, facts looked up rather than asked.)
 
 1. **Split** the input into separate ideas, one line each in the user's language, with what each
-   depends on.
+   depends on. Say each as verbs, what it does, not as a noun: the verbs show which fields it needs.
 2. **Look facts up before asking**: what exists already, which files, the backlog, CLAUDE.md and
    decision logs, `.claude/kit.json` (`lead.read`, `lead.backlog`). For more than a quick lookup,
    start an Explore agent and keep going.
@@ -27,12 +27,15 @@ a decision tree, a recommended answer per question, facts looked up rather than 
    Still open after 3 rounds: take the recommendation and list it under ASSUMPTIONS. "Accept the
    recommendations" ends the questions.
 4. **Write the brief** in the conversation (saved to the backlog file, or
-   `docs/briefs/<date>-<slug>.md`, if the user wants):
+   `docs/briefs/<date>-<slug>.md`, if the user wants). For medium- or high-value work, first answer
+   the four "deeper, not bigger" questions and the rest of "Outcome, depth and range" in
+   `${CLAUDE_SKILL_DIR}/../lead/briefs.md`; an answer that widens the scope becomes a question, not a line.
 
    ```
    BRIEF: <one-line goal>
    WHY: <the user's reason>
-   DONE WHEN: <a check: commands that exit 0, observable behaviour>
+   OUTCOME: <what should be true after this, one level above the goal>
+   DONE WHEN: <an outside judge: commands that exit 0, a measurement against its baseline, real data, observable behaviour>
    SCOPE: <in> | OUT: <not now>
    CONSTRAINTS: <project rules that apply, limits the user gave>
    ASSUMPTIONS: <defaults taken, so the user can veto them>

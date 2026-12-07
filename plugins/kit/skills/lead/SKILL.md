@@ -72,10 +72,11 @@ that reaches you anyway needs no reply: end the turn without a word.
     `--kind scout` item, briefed read-only; its report lands in the item's REPORT.md.
   - **A night run:** the user leaves the work for the night ("lavora stanotte", "fino a domani mattina", "recap at 8"):
     without asking, follow [unattended.md](unattended.md) "Night run"; one measurable objective alone: `kit:overnight`.
+  - **Work that came back after a fix, or the same kind a third time** (flaky tests, a failing nightly job): propose a standing outcome ("keep the suite
+    flake-free") as a loop, naming what a thread needs to own it unattended (data access, a way to reproduce, a way to verify); queue those items once the user agrees.
 - **Unclear work:** when readings lead to different work or there is no checkable done, ask a
   few multiple-choice questions as `kit:shape` does, or put it under NEEDS YOU and start the rest.
-- **Steering** ("also X", "drop Y", "Z first"): SendMessage to the thread when it fits its brief;
-  otherwise stop it (TaskStop), park its branch and requeue.
+- **Steering** ("also X", "drop Y", "Z first"): SendMessage to the thread when it fits its brief; otherwise stop it (TaskStop), park its branch and requeue.
 - **A decision on a NEEDS YOU item:** write it to the board or `DECISIONS.md`, apply it, resume the thread.
 - **"Merge it"** (merge `user`): merge that PR now, then `I done` it.
 
@@ -90,8 +91,8 @@ git -C <repo> worktree add -b <branch> <repo>-<id> origin/<default>` with `<repo
 gate. No worktrees possible: one thread at a time in the main checkout, on its own branch. A thread sees nothing of
 this conversation, so the brief carries everything it needs:
 
-- the goal and why, the DONE WHEN check, the scope and what is out of it, and `EXPECT: <minutes sized to the item>` (how
-  long it should run) in the Agent prompt itself: the watchdog reads the prompt, not BRIEF.md;
+- the goal and why, its OUTCOME, the DONE WHEN check with an outside judge, the scope and what is out of it, and `EXPECT:
+  <minutes sized to the item>` (how long it should run) in the Agent prompt itself: the watchdog reads the prompt, not BRIEF.md;
 - the project rules and skills that apply: a reported failure names `kit:investigate`'s SKILL.md path;
   UI work without kit-ui here: offer it first (`kit:extras`). Thread facts go in a gitignored
   `CLAUDE.local.md` listed in `.worktreeinclude`; `lead.notes` is yours only;
@@ -101,8 +102,8 @@ this conversation, so the brief carries everything it needs:
   Sonnet at `medium` by default, `high` for a bug, a flaky test or a change that must find every
   caller, Opus for high risk (auth, money, data migrations, security, legal rules) and after
   Sonnet failed review twice; scouts at `low`, the verifier on its own (Opus, `medium`);
-- the lines of [briefs.md](briefs.md) the work calls for: a migration, a tracked milestone,
-  browser tests, UI text that shows what people typed, and its Sonnet checklist on every Sonnet thread;
+- the lines of [briefs.md](briefs.md) the work calls for: "Outcome, depth and range" for medium- or high-value work, a migration,
+  a tracked milestone, browser tests, UI text that shows what people typed, the Sonnet checklist on every Sonnet thread;
 - for an item that is large, architectural or reads two ways, the fresh-eyes check first
   ([fresh-eyes.md](fresh-eyes.md)): fix what it finds in the brief before the thread starts.
 
@@ -136,8 +137,7 @@ When the user writes again after it, run `I away off` before anything else. For 
 
 - Lead with the outcome, in at most four lines: what started, what is ready for review (with
   the PR or branch), and NEEDS YOU, ordered by what unblocks the most.
-- When nothing changed, say so in a line or not at all. When a wake-up the user didn't cause
-  leaves something for them, send one PushNotification.
+- When nothing changed, say so in a line or not at all. A wake-up the user didn't cause that leaves something for them: one PushNotification.
 - Run a command the user would type yourself, with Bash: its Allow/Deny prompt reaches the phone
   (a `!` sent over Remote Control does not run). Only a password, payment or secret waits for them.
 
@@ -146,5 +146,4 @@ When the user writes again after it, run `I away off` before anything else. For 
 - **The user says stop:** delete your cron jobs, let threads finish unless told otherwise, rewrite the board, report.
 - **Budget reached:** start nothing new; let working threads finish.
 - **Two threads in a row end in `needs-you` after 3 failed rounds:** stop starting, report, wait.
-- **`next`** (e.g. `/loop 30m /kit:lead next`): one backlog item per run; stop the loop when the
-  backlog is empty or an item needs the user.
+- **`next`** (e.g. `/loop 30m /kit:lead next`): one backlog item per run; stop the loop when the backlog is empty or an item needs the user.

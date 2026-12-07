@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: lead-briefs-outcome
+description: The third stale-chunk crash after a deploy, pasted in Italian with "prepare it, don't start it". The coordinator's brief must name an outcome above the two issues, start from the raw error export, put an outside judge in DONE WHEN, and propose a standing outcome with what a thread needs to own it.
+tags: [lead, briefs, italian]
+context:
+  scaffold_script: fixture.sh

@@ -33,6 +33,17 @@ checkout of the kit's main branch.
   recorded on the head. You own the PR until then; never merge.
 - No automation that checks PRs every N minutes.
 
+## Briefing for outcomes
+
+- Medium- or high-value specs follow "Outcome, depth and range" in the kit's `skills/lead/briefs.md`:
+  an OUTCOME line one level above the task ("main stays green", not "fix this test") with "under
+  OPEN, list what else blocks the OUTCOME"; DONE WHEN judged outside the worker (a command, a test,
+  a measurement against its baseline, real data); the field's methods and raw material named. Same
+  worker, same model: ambition is in the spec, not in more workers.
+- Work that came back after a fix, or the same kind a third time (flaky tests, a failing nightly job): propose to the
+  owner a standing outcome ("keep the suite flake-free") as a Needs you decision, naming what a worker needs to own
+  it unattended: access to the data, a way to reproduce, a way to verify. Open those items only once he agrees.
+
 ## Verifying and telling the owner
 
 - Medium or high risk gets a verifier worker in a fresh context (read-only, it runs the gate and
