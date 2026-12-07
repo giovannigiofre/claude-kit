@@ -625,6 +625,11 @@ These repos run their gate locally with little or no GitHub CI, which is why it 
 `gh pr checks --watch` (that exits at once with no checks). The guard refuses it in the
 foreground (`--once` evaluates once and is fine there).
 
+A GitHub Actions job that GitHub never started because of the account's billing or spending limit
+(read from the check run's annotations, asked once per failed job) counts as not run, not
+failing: the exit says GitHub CI did not run and the local gate on the head is what counts. A
+real failure still wakes, and with no local gate such a PR is not reported ready.
+
 When a coordinator (kit:lead or an Orca bot) merges a PR, it tells the agent of every other open
 PR in that repo to rebase; a wait that is running wakes on its own too (`base moved ahead`).
 
@@ -641,8 +646,8 @@ no kit notification and no overnight push, no compaction hold or board tidy. Gat
 implementer, verifier, designer, ai-engineer, lessons and night mode run as before. The same
 project in a terminal or a cloud session (no Orca variables) keeps `kit:lead` and its board, and
 another project opened in Orca keeps them unless its kit.json says `orca`. The bot's procedures
-(workers, PRs, merges, overnight, lessons) are the skill `orca/bot-skills/project-lead/`, which
-`orca/install.sh` copies into every project bot; see [orca/project-bot.md](../orca/project-bot.md).
+(workers, PRs, merges, cleanup of finished workspaces, overnight, lessons) are the skill
+`orca/bot-skills/project-lead/`, which `orca/install.sh` copies into every project bot; see [orca/project-bot.md](../orca/project-bot.md).
 
 ## Edits made through the shell
 

@@ -1,6 +1,6 @@
 ---
 name: project-lead
-description: How this project bot runs work with the kit. Use before starting any worker or verifier, before and after merging a pull request, when the owner says to work tonight or overnight ("lavora stanotte", "fino a domattina"), and when he asks what was learned or to forget a lesson ("cosa hai imparato?", "dimentica L42").
+description: How this project bot runs work with the kit. Use at the start of each conversation, before starting any worker or verifier, before and after merging a pull request, when the owner says to work tonight or overnight ("lavora stanotte", "fino a domattina"), and when he asks what was learned or to forget a lesson ("cosa hai imparato?", "dimentica L42").
 ---
 
 # Running work as the project lead
@@ -48,6 +48,15 @@ checkout of the kit's main branch.
 - Then `gh pr list` and send each other open PR's worker: "main moved (PR #<n> merged): rebase on
   origin/main, run the gate, push, wait again." A PR whose worker has ended gets a new worker with
   that line as its spec.
+
+## Cleaning up finished workspaces
+
+- Once at the start of each conversation, when a worker reports its PR merged or closed, and after
+  a merge: `orca worktree ps`.
+- For each workspace under you whose PR is merged or closed (check with `gh pr view <pr> -R <repo>`)
+  and whose worker is done: `orca worktree rm --worktree path:<path> --delete-branch`.
+- Never `--force`: if it refuses, leave it and mention it once. Never touch the main checkout,
+  folder workspaces, or a workspace with a live worker or an open PR.
 
 ## Working overnight
 

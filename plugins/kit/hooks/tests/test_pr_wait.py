@@ -40,6 +40,11 @@ elif a[:2] == ["api", "user"]:
     print(open(os.path.join(d, "login")).read().strip())
 elif a[0] == "api" and "/compare/" in a[1]:
     print(open(os.path.join(d, "behind")).read().strip() if os.path.exists(os.path.join(d, "behind")) else "0")
+elif a[0] == "api" and a[1].endswith("/annotations"):
+    p = os.path.join(d, "annotations_%s.json" % a[1].split("/")[-2])
+    if not os.path.exists(p):
+        sys.stderr.write("HTTP 502\n"); sys.exit(1)
+    print(open(p).read())
 elif a[0] == "api" and a[1].endswith("/comments"):
     p = os.path.join(d, "inline.json")
     print(open(p).read() if os.path.exists(p) else "[]")
@@ -104,6 +109,45 @@ def pure():
     code, reasons, _ = pr_wait.evaluate(view(), {}, ok, extra=line)
     assert reasons == ["owner on a.py:3: why?"], reasons
     print("ok  evaluate: ready, merged, pending, failed once, conflict, base moved, gate, comments, review, draft")
+
+
+BILLING = ("The job was not started because recent account payments have failed or your spending limit "
+           "needs to be increased. Please check the 'Billing & plans' section in your settings")
+
+
+def note(message, level="failure"):
+    return {"annotation_level": level, "message": message}
+
+
+def job(i, name="Checks and unit tests", conclusion="FAILURE"):
+    return {"__typename": "CheckRun", "name": name, "status": "COMPLETED", "conclusion": conclusion,
+            "detailsUrl": f"https://github.com/o/r/actions/runs/1/job/{i}"}
+
+
+def billing():
+    ok = (True, "`verify` passed")
+    rows = view(statusCheckRollup=[job(11), job(12, "What changed"), job(13, "e2e", "SKIPPED")])
+    code, reasons, _ = pr_wait.evaluate(rows, {}, ok, not_run={"11", "12"})
+    assert code == pr_wait.READY, reasons
+    # the same name twice: only the job that never started is set aside, a real failure still wakes
+    twice = view(statusCheckRollup=[job(11, "test"), job(14, "test")])
+    code, reasons, _ = pr_wait.evaluate(twice, {}, ok, not_run={"11"})
+    assert code == pr_wait.ACTION and reasons == ["check failed: test (gh run view <id> --log-failed)"], reasons
+    code, reasons, _ = pr_wait.evaluate(rows, {}, (False, "no `verify` record"), not_run={"11", "12"})
+    assert code == pr_wait.ACTION and reasons == ["no `verify` record"], reasons
+    code, reasons, keys = pr_wait.evaluate(rows, {}, (True, pr_wait.NO_GATE), not_run={"11", "12"})
+    assert code == pr_wait.ACTION and "no local gate" in reasons[0], reasons
+    assert pr_wait.evaluate(rows, {"told": keys}, (True, pr_wait.NO_GATE), not_run={"11", "12"})[0] is None
+    said = pr_wait.not_started_for_billing
+    assert said([note(BILLING)]) and said([note(BILLING), note("Node 20 is deprecated", "warning")])
+    assert not said([]), "no annotation: a real failure"
+    assert not said([note("Process completed with exit code 1.")])
+    assert not said([note(BILLING), note("Process completed with exit code 1.")])
+    assert not said([note("assert 'spending limit' in page failed")])
+    assert not said([note(BILLING, "warning")])
+    assert pr_wait.job_id(job(11)) == "11" and pr_wait.job_id({"detailsUrl": "https://ci.example/b/9"}) == ""
+    assert pr_wait.job_id({"context": "ci/legacy", "state": "FAILURE"}) == ""
+    print("ok  billing: not run is not failing, real failures wake, no local gate is not ready")
 
 
 def sh(repo, *args):
@@ -177,6 +221,36 @@ def cli():
     put(view(statusCheckRollup=[run]))
     code, out = wait("--once", "--give-up", "0")
     assert code == pr_wait.GAVE_UP and "followed since" in out, out
+    # jobs GitHub never started for billing: not failing, asked once per job across polls and waits
+    def asked(i):
+        return (fake / "calls").read_text().count(f"check-runs/{i}/annotations")
+
+    (fake / "annotations_21.json").write_text(json.dumps([note(BILLING)]))
+    put(view(statusCheckRollup=[job(21), run]))
+    code, out = wait("--once")
+    assert code == pr_wait.ACTION and "no local gate" in out and "is what counts" not in out, out
+    (repo / ".claude").mkdir()
+    (repo / ".claude" / "kit.json").write_text(json.dumps({"verify": "true"}))
+    subprocess.run([sys.executable, str(SCRIPTS / "gate.py"), "verify"], cwd=str(repo), env=env, check=True,
+                   capture_output=True, timeout=60)
+    real = sh(repo, "rev-parse", "HEAD")
+    put(view(headRefOid=real, statusCheckRollup=[job(21), run]))
+    code, out = wait("--deadline", "1", "--interval", "0.2")
+    assert code == pr_wait.DEADLINE and "GitHub CI did not run (billing" in out and "check failed" not in out, out
+    put(view(headRefOid=real, statusCheckRollup=[job(21)]))
+    code, out = wait("--once")
+    assert code == pr_wait.READY and out.count("GitHub CI did not run") == 1, out
+    assert asked(21) == 1, f"{asked(21)} calls: cached"
+    (fake / "annotations_22.json").write_text(json.dumps([note("Process completed with exit code 1.")]))
+    put(view(headRefOid=real, statusCheckRollup=[job(22, "unit")]))
+    code, out = wait("--once")
+    assert code == pr_wait.ACTION and "check failed: unit" in out and "billing" not in out, out
+    put(view(headRefOid=real, statusCheckRollup=[job(23, "e2e")]))  # the annotations call fails
+    code, out = wait("--once")
+    assert code == pr_wait.ACTION and "check failed: e2e" in out, out
+    (fake / "annotations_23.json").write_text(json.dumps([note(BILLING)]))
+    code, out = wait("--once")
+    assert code == pr_wait.READY and asked(23) == 2, "an unanswered call is not cached: " + out
     code, out = wait("--bogus")
     assert code == pr_wait.ERROR and "unknown argument" in out
     print("ok  cli: error, waiting, action once, own replies, new comment, deadline with backoff, merged, give up")
@@ -208,6 +282,7 @@ def gate_on_head():
 
 def main():
     pure()
+    billing()
     cli()
     gate_on_head()
     print("all pr_wait checks passed")
