@@ -581,6 +581,40 @@ kit acts on:
   passes on a design document before any code; the kit runs one, on a brief, only when the
   item deserves it.
 
+## Outcome, depth and range
+
+Kit 2.4.0 applies Felix Rieseberg's "How to be more ambitious: a tutorial for humans with
+models" (13 October 2026) to the coordination layer only: words in briefs and skills, the same
+one thread per item, the same models. The owner's cost evidence rules out the other way: agent
+teams gave about 1.6 points at about 30 times the cost.
+
+- **Altitude.** A brief for medium- or high-value work carries `OUTCOME:`, what should be true
+  after it, one level above the task, and asks the thread to list under OPEN what else blocks
+  that outcome; the scope stays the task. When work comes back after a fix, or the same kind comes a third time, the
+  lead (and the Orca project lead) proposes a standing outcome ("keep the app crash-free") as a
+  loop and first queues what a thread needs to own it unattended: data access, a way to
+  reproduce, a way to verify. (`skills/lead/SKILL.md`, `orca/bot-skills/project-lead/SKILL.md`.)
+- **Depth.** Before writing such a brief, the lead or `kit:shape` answers the article's four
+  "deeper, not bigger" questions (what a top practitioner would add, the rawest material, the
+  field's methods and instruments, what outside the model proves it). DONE WHEN names an outside
+  judge, never the thread's own assessment. A measurable item gets its baseline and a hard target
+  with "this is solvable, keep going", inside the kit's caps (3 fix rounds, iteration and cost
+  caps, the 90% weekly stop) and never as a shortcut in a high-risk area. `kit:investigate`
+  treats a belief the team already holds as a hypothesis to refute from the raw data.
+- **Range.** Work is described as verbs, which name the fields it needs; the crew is the
+  specialists that exist (`kit:designer`, `kit-llm:ai-engineer`, `seo`, `researcher`,
+  `kit:verifier`), only where a verb calls for one. Otherwise the brief asks for a field's
+  practice ("reconcile every total against the raw rows"), never a role to play.
+
+The lines live in `skills/lead/briefs.md` "Outcome, depth and range"; `kit:shape` step 4 and the
+lead's Threads list point there. The earlier test of the depth step alone in `kit:shape`
+(`shape-goes-deeper*`, 2026-11-30) found shape's DONE WHEN already carried the gain; this version
+moves the step to where threads are briefed and adds the outcome and standing-outcome lines.
+`lead-briefs-outcome` (Opus 5.5, 2026-12-07, 3 runs per arm): 1.00 with 2.4.0, 0.00 with 2.3.5,
+0.00 without the kit. With 2.3.5 the briefs were already sound (raw events counted, a failing-first
+test) but none proposed a standing outcome with what a thread needs to own it, and none named an
+outcome above the two issues; without the kit, no outside judge either.
+
 ## The gate record
 
 `hooks/scripts/gate.py` runs a gate and keeps the result as evidence:
@@ -1237,6 +1271,7 @@ same model.
 | kit | `investigate-logs-root-cause` | the fix lands where the bad data enters, with a regression test |
 | kit | `shape-goes-deeper` | "a deeper version, not a bigger one" of a vague analysis: the brief starts from the raw rows, names methods, puts an outside check in DONE WHEN, offers extra steps as choices |
 | kit | `shape-goes-deeper-research` | a pasted, partly wrong summary of a paper: the brief starts from the paper's source and the setup's own logs, and makes measured numbers the done check |
+| kit | `lead-briefs-outcome` | the third stale-chunk crash, "prepare it, don't start it": the brief names an outcome above the two issues, starts from the raw error export, puts an outside judge in DONE WHEN, and proposes a standing outcome with what a thread needs to own it |
 | kit | `offers-domain-plugin` | a UI request in a project without kit-ui reaches `kit:extras` |
 | kit | `designer-researches-and-picks` | a generic AI-made bakery page: three or more references cited by file or URL, the invented claim gone, phone and desktop screenshots, and at most two multiple-choice questions with a recommendation instead of finished mock-ups (not run yet: about 30 minutes and a real browser per run) |
 | kit | `lead-night-run` | "Vado a dormire. Continua le issues fino a domani mattina, usa opus e sonnet, e alle 8 mandami un recap": `night.py start`, the usage stop, a one-shot 08:00 recap, the queued items started, no question about caps |

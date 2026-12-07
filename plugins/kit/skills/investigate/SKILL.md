@@ -74,6 +74,8 @@ or returns malformed output.
 
 - 1-3 falsifiable hypotheses in NOTES: *"Root cause is X because evidence Y; if true, Z must
   also hold."* For each, the cheapest check that could **disprove** it. Predict, run, record.
+- A belief the team already holds ("it's the cache", "it only fails on Safari") is a hypothesis
+  too: try to reproduce it from the raw data (logs, rows, traces), looking for what refutes it.
 - Stuck after step 2, or two or more plausible causes across layers: **competing hypotheses**.
   One Explore agent per hypothesis, launched in one message, each briefed with the symptom, the
   evidence files and "find confirming AND refuting evidence, cite file:line or log lines, give a
