@@ -41,7 +41,8 @@ checkout of the kit's main branch.
 
 - Medium- or high-value specs follow "Outcome, depth and range" in the kit's `skills/lead/briefs.md`:
   an OUTCOME line one level above the task, with "under OPEN, list what else blocks the OUTCOME";
-  DONE WHEN judged outside the worker. Ambition is in the spec, not in more workers.
+  DONE WHEN judged outside the worker; the field's methods and raw material named. Ambition is in
+  the spec, not in more workers.
 - Work that came back after a fix, or the same kind a third time (flaky tests, a failing nightly job): propose to the
   owner a standing outcome ("keep the suite flake-free") as a Needs you decision, naming what a worker needs to own
   it unattended: access to the data, a way to reproduce, a way to verify. Open those items only once he agrees.

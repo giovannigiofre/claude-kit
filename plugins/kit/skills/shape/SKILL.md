@@ -30,7 +30,7 @@ a decision tree, a recommended answer per question, facts looked up rather than 
    `docs/briefs/<date>-<slug>.md`, if the user wants). For medium- or high-value work, first answer
    the four "deeper, not bigger" questions and the rest of "Outcome, depth and range" in
    `${CLAUDE_SKILL_DIR}/../lead/briefs.md`; an answer that widens the scope becomes a question, not a line.
-   Every line must apply to this work: no pasted sections or generic lists.
+   Every line must apply to this work: no pasted sections or lists.
 
    ```
    BRIEF: <one-line goal>

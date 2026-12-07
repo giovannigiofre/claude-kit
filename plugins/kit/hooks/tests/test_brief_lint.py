@@ -78,10 +78,21 @@ def main():
     one = CLEAN.replace(POINTER, "2. Each new function tested on edge inputs that fit the code (e.g. a second\n"
                                  "match, not only the first; empty and zero).")
     check(any("Sonnet checklist" in p for p in items.brief_problems(one)), "one pasted checklist line fails")
-    cut = CLEAN + "Also check the cache keys, which the old code wrote to the\n"
+    cut = CLEAN + "Also check the cache keys and the session rows, which the old code wrote into the\n"
     check(any("cut off" in p for p in items.brief_problems(cut)), "a line cut off mid-sentence fails")
     wrapped = CLEAN.replace("OUTCOME: main stays green.", "OUTCOME: main stays green for every\n  branch that\n  lands.")
     check(items.brief_problems(wrapped) == [], f"wrapped prose is not cut off: {items.brief_problems(wrapped)}")
+    # sentences that end on a preposition or "is" are not cut off (verifier, round 1)
+    for line in ("- Keep the public API as it is", "note which fixture it lives in",
+                 "Also check what the loader depends on"):
+        natural = CLEAN.replace(f"\n{POINTER}", f"\n{line}\n{POINTER}")
+        check(items.brief_problems(natural) == [], f"{line!r} is a sentence: {items.brief_problems(natural)}")
+        check(items.brief_problems(CLEAN + line + "\n") == [], f"{line!r} at the end is a sentence")
+    natural = CLEAN.replace("SCOPE: scripts/gate.sh and its test", "SCOPE: loader.py and every module the loader depends on")
+    check(items.brief_problems(natural) == [], f"a SCOPE ending on 'on' passes: {items.brief_problems(natural)}")
+    # the 2.4.0 wording of item 2 alone is still a pasted checklist
+    old2 = CLEAN + "2. Each new function tested on edge inputs: a second match, not only the first; empty and zero.\n"
+    check(any("Sonnet checklist" in p for p in items.brief_problems(old2)), "the old item 2 alone is a paste")
     noscope = CLEAN.replace("SCOPE: scripts/gate.sh and its test | OUT: the e2e tests themselves\n", "")
     check(any("SCOPE" in p for p in items.brief_problems(noscope)), "no SCOPE line fails")
     noout = CLEAN.replace(" | OUT: the e2e tests themselves", "")
@@ -104,6 +115,12 @@ def main():
                                  timeout=60)
             check(out.returncode == 0 and ("items: brief:" in out.stderr) == warned,
                   f"new --from {source} warns={warned}: {out.returncode} {out.stderr}")
+
+    with tempfile.TemporaryDirectory() as tmp:
+        out = subprocess.run([sys.executable, str(SCRIPTS / "items.py"), "lint", str(Path(tmp) / "none.md")],
+                             capture_output=True, text=True, timeout=60)
+        check(out.returncode == 2 and "cannot read" in out.stderr and "Traceback" not in out.stderr,
+              f"lint on a missing file says so: {out.returncode} {out.stderr}")
 
     # the instructions: the checklist lives in its own file, and leads point at it instead of pasting it
     checklist = KIT / "skills" / "lead" / "sonnet-checklist.md"

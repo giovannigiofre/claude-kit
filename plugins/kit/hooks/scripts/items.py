@@ -333,10 +333,14 @@ def new(root, name, brief="", source="lead", kind="ship", again=False):
 
 
 LEAD_DOCS = Path(__file__).resolve().parent.parent.parent / "skills" / "lead"
-# Words a sentence does not end on: a line ending on one, then a blank line, a new field or the end,
-# was cut off (the 8-December briefs ended "...roll forward if it fails in").
+# A line cut off by a pasted line range: a wrapped kit line (WRAP characters or more) ending on a word a
+# sentence rarely ends on, then a blank line, a new field or the end (the 8-December briefs ended
+# "...roll forward if it fails in", 93 characters). A short line ending "as it is" is a sentence.
 OPEN_ENDS = {"a", "an", "the", "of", "in", "on", "at", "to", "for", "from", "by", "with", "and", "or", "if",
              "as", "that", "than", "into", "its", "their", "is", "are", "be", "when", "which"}
+WRAP = 80
+# Checklist lines in the words earlier kits had (2.4.0 pasted these), so an old paste is still seen.
+OLD_CHECKLIST = ("each new function tested on edge inputs: a second match",)
 
 
 def _flat(text):
@@ -360,6 +364,7 @@ def brief_problems(brief):
     except OSError:
         lines = []
     checklist = [_flat(re.sub(r"^\s*\d\.\s*", "", ln))[:60] for ln in lines if re.match(r"\s*\d\.\s", ln)]
+    checklist += OLD_CHECKLIST
     if any(key in flat for key in checklist):
         problems.append("it pastes the Sonnet checklist: put the one line that points to sonnet-checklist.md "
                         "instead (briefs.md)")
@@ -368,7 +373,7 @@ def brief_problems(brief):
         words = re.findall(r"[A-Za-z']+|\S$", line.rstrip())
         after = lines[i + 1].strip() if i + 1 < len(lines) else ""
         ends_field = not after or re.match(r"^([-*\d]|[A-Z][A-Z /]+:)", after)
-        if words and words[-1] in OPEN_ENDS and ends_field:
+        if words and words[-1].lower() in OPEN_ENDS and ends_field and len(line.strip()) >= WRAP:
             problems.append(f"a line is cut off mid-sentence: \"...{line.strip()[-50:]}\"")
             break
     if not re.search(r"^\W*SCOPE\b", text, re.M):
@@ -935,7 +940,11 @@ def main(argv=None):
         return 0
     if argv[0] == "lint":
         arg = argv[1] if len(argv) > 1 else "-"
-        problems = brief_problems(sys.stdin.read() if arg == "-" else Path(arg).read_text(encoding="utf-8"))
+        try:
+            problems = brief_problems(sys.stdin.read() if arg == "-" else Path(arg).read_text(encoding="utf-8"))
+        except OSError as exc:
+            print(f"items: lint cannot read {arg}: {exc.strerror}", file=sys.stderr)
+            return 2
         print("\n".join(f"brief: {p}" for p in problems) or "brief: ok")
         return 1 if problems else 0
     root = kitlib.project_root({"cwd": str(Path.cwd())})

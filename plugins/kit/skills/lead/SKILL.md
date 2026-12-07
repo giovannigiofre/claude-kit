@@ -102,7 +102,7 @@ this conversation, so the brief carries everything it needs:
   Sonnet at `medium` by default, `high` for a bug, a flaky test or a change that must find every
   caller, Opus for high risk (auth, money, data migrations, security, legal rules) and after
   Sonnet failed review twice; scouts at `low`, the verifier on its own (Opus, `medium`);
-- only the lines of [briefs.md](briefs.md) this work calls for, never pasted sections (`I new` flags them); a Sonnet
+- only the lines of [briefs.md](briefs.md) this work calls for, never pasted sections (`I new` checks); a Sonnet
   thread gets one line pointing to [sonnet-checklist.md](sonnet-checklist.md) by its absolute path;
 - for an item that is large, architectural or reads two ways, the fresh-eyes check first
   ([fresh-eyes.md](fresh-eyes.md)): fix what it finds in the brief before the thread starts.

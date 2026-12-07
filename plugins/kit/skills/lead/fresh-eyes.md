@@ -36,7 +36,7 @@ at `medium`, a stronger reader than the writer it checks.
 
 | The brief | model | effort |
 | --- | --- | --- |
-| clear DONE WHEN and PLACES, low or medium risk: the default (its brief gets the Sonnet checklist, briefs.md) | `sonnet` | `medium` |
+| clear DONE WHEN and PLACES, low or medium risk: the default (its brief points to sonnet-checklist.md) | `sonnet` | `medium` |
 | a bug in existing code, a flaky test, a change that must find every caller or reader | `sonnet` | `high` |
 | high risk: auth, payments or money, a data migration or deletion, security, legal or tax rules | `opus` | `medium` |
 | large or reads two ways | fresh eyes first, then by the rows above | |
