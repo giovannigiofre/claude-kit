@@ -3,6 +3,7 @@
 #
 # Writes one run's raw data to $SEO_GROWTH_HOME/<project>/run/<date>/ (default ~/.local/share/claude-kit/seo-growth):
 #   summary.json pages.json queries.json   admin API, analyst token (read-only + agent-report)
+#   bing.json                              admin API, optional: Bing inbound links + keyword research
 #   feeds/<id>.xml  watch/<id>.html        official news (public, no auth)
 #   google-status.html                     Google Search Status ranking history (rollout freeze)
 #   html/<n>.html + html/_paths.tsv        the top pages' live HTML, for the schema lint and the audit
@@ -64,6 +65,17 @@ for route in summary "pages?limit=1000" "queries?limit=1000"; do
   code="$(admin_call GET "/admin/api/$route" "$RUN/$name.json")"
   explain_status "$code" "/admin/api/$route" || { rc=$?; rm -rf "$RUN"; exit "$rc"; }
 done
+# The admin's free Bing data (inbound links, keyword research): optional. A site that does not serve it
+# yet (404), refuses it (4xx) or fails on it leaves a note in bing.json and fetch-errors.txt, never a stop.
+code="$(admin_call GET /admin/api/bing "$RUN/bing.json")"
+case "$code" in
+  2??) python3 -I -c 'import json, sys; json.load(open(sys.argv[1]))' "$RUN/bing.json" 2>/dev/null \
+         || { code="200, not JSON"; false; } ;;
+  *) false ;;
+esac || {
+  printf '{"pulled": false, "why": "HTTP %s on /admin/api/bing"}\n' "$code" > "$RUN/bing.json"
+  echo "bing: /admin/api/bing answered HTTP $code: no Bing links or keyword research this run" >>"$RUN/fetch-errors.txt"
+}
 drop_token  # not needed past this point
 
 fetch_public() {  # fetch_public URL OUT

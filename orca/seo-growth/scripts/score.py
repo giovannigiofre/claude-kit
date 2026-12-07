@@ -4,7 +4,8 @@
   score.py <run dir> --project P [--today YYYY-MM-DD] [--state <project state dir>] [--out file]
 
 Reads, from the run dir: summary.json, pages.json, queries.json (admin API), news.json, rollouts.json,
-schema.json and audit.json (optional). From the project state dir (default $SEO_GROWTH_HOME/<project>): ledger.jsonl and
+schema.json and audit.json (optional), bing.json (optional: the admin's Bing inbound links and keyword research,
+GET /admin/api/bing). From the project state dir (default $SEO_GROWTH_HOME/<project>): ledger.jsonl and
 panel/<date>.json (the AI-citation panel runs). From ../data: thresholds.json. From the site's repo (.claude/seo-growth/, see site_dir): site.json, calendar.json, panel.json.
 
 Writes candidates.json:
@@ -20,6 +21,9 @@ Writes candidates.json:
   freeze       Google core/spam rollouts that are running or settling
   avoid        patterns that regressed before on this site: never repeat them
   rank_moves   queries whose GSC position moved most against the previous 28 days (rank tracking, no SERP API)
+  bing         what the admin's free Bing data holds this run (links, keyword research, Bing query and page rows);
+               each candidate's evidence.bing carries the rows for its pages and queries. Evidence only: Bing data
+               never makes a candidate on its own, and a related keyword is never a reason for a new page.
 """
 
 import argparse
@@ -108,6 +112,7 @@ class Scorer:
         self.news = (read(run / "news.json", {}) or {}).get("items", [])
         self.schema = read(run / "schema.json", {}) or {}
         self.audit = read(run / "audit.json", {}) or {}
+        self.bing = read(run / "bing.json")  # None: an older pull, or a fixture run without it
         self.ledger = ledger_mod.load(state / "ledger.jsonl")
         self.page_rows = self.pages.get("rows") or []
         self.query_rows = self.queries.get("rows") or []
@@ -434,6 +439,131 @@ class Scorer:
                                  issues=errs, impressions=row["impressions"], clicks=row["clicks"]))
         return out
 
+    # ------------------------------------------------------------ Bing (evidence only)
+    def bing_part(self, name: str) -> dict:
+        b = self.bing if isinstance(self.bing, dict) else {}
+        part = b.get(name)
+        return part if isinstance(part, dict) and part.get("hasData") else {}
+
+    def bing_rows(self, source: dict) -> list[dict]:
+        """The `bing` field of /admin/api/queries or /pages: Bing's own rows, next to the GSC ones."""
+        b = source.get("bing")
+        return [r for r in (b.get("rows") or []) if isinstance(r, dict)] if isinstance(b, dict) and b.get("hasData") else []
+
+    def bing_index(self):
+        if hasattr(self, "_bing"):
+            return self._bing
+        links, kws = self.bing_part("links"), self.bing_part("keywords")
+        self._bing = {
+            "inbound": {p["path"]: p.get("inbound") for p in links.get("pages") or [] if p.get("path")},
+            "details": {x["path"]: x for x in links.get("details") or [] if x.get("path")},
+            "keywords": {k["query"].lower(): k for k in kws.get("keywords") or [] if k.get("query")},
+            "queries": {r["query"].lower(): r for r in self.bing_rows(self.queries) if r.get("query")},
+            "pages": {r["path"]: r for r in self.bing_rows(self.pages) if r.get("path")},
+        }
+        return self._bing
+
+    @staticmethod
+    def cand_queries(c) -> list[str]:
+        e = c["evidence"]
+        qs = [e["query"]] if e.get("query") else []
+        qs += e.get("top_queries") or []
+        qs += e.get("queries") or []
+        for link in e.get("links") or []:
+            qs += link.get("queries") or []
+        return list(dict.fromkeys(q for q in qs if isinstance(q, str)))
+
+    def bing_evidence(self, c) -> None:
+        """Adds evidence.bing to a candidate: the inbound links Bing knows for its pages (who links, with what
+        anchor), Bing's rows for its pages and queries, and Bing's keyword research for its queries (weekly
+        impressions, related searches). Never changes the score: Bing's sample is small and its own."""
+        ix = self.bing_index()
+        pages = [p for p in c["pages"] if not p.startswith("(new)")]
+        pages += [link["to"] for link in c["evidence"].get("links") or [] if link.get("to") not in pages]
+        out: dict = {}
+        inbound = {p: ix["inbound"][p] for p in pages if p in ix["inbound"]}
+        if inbound:
+            out["inbound_links"] = inbound
+        linking = {p: [{"source": x.get("source"), "anchor": x.get("anchor")} for x in (ix["details"][p].get("links") or [])[:5]]
+                   for p in pages if p in ix["details"]}
+        if linking:
+            out["linking"] = linking
+        page_rows = [ix["pages"][p] for p in pages if p in ix["pages"]]
+        if page_rows:
+            out["pages"] = [{k: r.get(k) for k in ("path", "clicks", "impressions", "ctr", "position")} for r in page_rows]
+        qs = self.cand_queries(c)
+        q_rows = [ix["queries"][q.lower()] for q in qs if q.lower() in ix["queries"]]
+        if q_rows:
+            out["queries"] = [{k: r.get(k) for k in ("query", "clicks", "impressions", "ctr", "position")} for r in q_rows[:5]]
+        kws = {}
+        for q in qs:
+            k = ix["keywords"].get(q.lower())
+            if not k:
+                continue
+            weeks = [w for w in k.get("weeks") or [] if isinstance(w, dict)]
+            related = sorted((r for r in k.get("related") or [] if isinstance(r, dict)), key=lambda r: -(r.get("impressions") or 0))
+            kws[k["query"]] = {"impressions_last_weeks": sum(w.get("impressions") or 0 for w in weeks[-4:]),
+                               "weeks": weeks[-8:], "related": related[:5] if k.get("related") is not None else None,
+                               **{f: k[f] for f in ("lang", "country", "language") if f in k}}
+        if kws:
+            out["keywords"] = kws
+            out["keywords_rule"] = ("Bing's keyword research is wording evidence for this page only: never a reason "
+                                    "for a new page, a page per variant or a thin page")
+        if out:
+            c["evidence"]["bing"] = out
+
+    def bing_summary(self) -> dict | None:
+        """What the admin's Bing data holds this run, for the agent and the report. None without bing.json."""
+        b = self.bing
+        if b is None and not isinstance(self.queries.get("bing"), dict) and not isinstance(self.pages.get("bing"), dict):
+            return None
+        out: dict = {}
+        if isinstance(b, dict) and b.get("pulled") is False:
+            out["unavailable"] = b.get("why") or "not served"
+        elif isinstance(b, dict):
+            links, kws = b.get("links") or {}, b.get("keywords") or {}
+            pages = sorted((p for p in links.get("pages") or [] if isinstance(p, dict)), key=lambda p: -(p.get("inbound") or 0))
+            out["links"] = {"hasData": bool(links.get("hasData")), "collectedAt": links.get("collectedAt"),
+                            "linked_pages": len(pages), "totalPages": links.get("totalPages"), "top": pages[:5]}
+            out["keywords"] = {"hasData": bool(kws.get("hasData")), "collectedAt": kws.get("collectedAt"),
+                               "market": kws.get("market"), "relatedWindow": kws.get("relatedWindow"),
+                               "researched": len(kws.get("keywords") or [])}
+        for name, src in (("queries", self.queries), ("pages", self.pages)):
+            f = src.get("bing")
+            if isinstance(f, dict):
+                out[name] = {"hasData": bool(f.get("hasData")), "window": f.get("window"),
+                             "collectedAt": f.get("collectedAt"), "total": f.get("total")}
+        gsc = {q["query"].lower() for q in self.query_rows}
+        only = sorted((r for r in self.bing_rows(self.queries) if r.get("query", "").lower() not in gsc),
+                      key=lambda r: -(r.get("impressions") or 0))
+        if only:
+            out["bing_only_queries"] = [{k: r.get(k) for k in ("query", "impressions", "clicks", "position")} for r in only[:5]]
+        return out
+
+    def bing_notes(self) -> tuple[list[str], list[str]]:
+        """The admin's own Bing notes go to notes; a GetRelatedKeywords HTTP 4xx (Bing refused the request,
+        most likely its startDate/endDate) is the owner's: the admin's collector needs a fix in the site repo."""
+        b = self.bing
+        if not isinstance(b, dict):
+            return [], []
+        if b.get("pulled") is False:
+            return [f"Bing: /admin/api/bing not read ({b.get('why') or 'not served'}): no inbound links or keyword research this run"], []
+        notes, owner, refused = [], [], []
+        for part in ("links", "keywords"):
+            for n in (b.get(part) or {}).get("notes") or []:
+                if not isinstance(n, str):
+                    continue
+                if re.search(r"GetRelatedKeywords\b.*\bHTTP 4\d\d", n):
+                    refused.append(n)
+                else:
+                    notes.append(f"Bing {part}: {n}")
+        if refused:
+            owner.append(f"Bing refused GetRelatedKeywords for {len(refused)} quer{'y' if len(refused) == 1 else 'ies'} "
+                         f"({refused[0]}{', ...' if len(refused) > 1 else ''}): it most likely does not accept the "
+                         "startDate/endDate the admin sends; fix the bing keywords collector in the site's repo "
+                         "(related keywords stay empty until then)")
+        return notes, owner
+
     def rank_moves(self) -> dict:
         """Rank tracking from GSC itself: the queries whose average position moved most against the previous
         28 days. Informational: decay acts on clicks, this says which queries moved first."""
@@ -680,6 +810,10 @@ class Scorer:
                 self.dropped.append({"id": c["id"], "reason": why})
                 continue
             kept.append(c)
+        for c in kept:
+            self.bing_evidence(c)
+        bing_notes, bing_owner = self.bing_notes()
+        self.notes.extend(bing_notes)
         floor, floor_text = self.floor()
         out["floor"] = floor
         eligible = sorted((c for c in kept if c["score"] >= floor), key=lambda c: (c["preference"], -c["score"]))
@@ -700,7 +834,10 @@ class Scorer:
         out.update(decision=action, candidates=top, eligible=len(eligible),
                    also_eligible=[c["id"] for c in eligible if c not in top],
                    below_floor=below[:5], dropped=self.dropped, notes=self.notes,
-                   owner_notes=self.owner_notes(), panel_due=self.panel_due(), rank_moves=self.rank_moves())
+                   owner_notes=self.owner_notes() + bing_owner, panel_due=self.panel_due(), rank_moves=self.rank_moves())
+        bing = self.bing_summary()
+        if bing is not None:
+            out["bing"] = bing
         return out
 
 

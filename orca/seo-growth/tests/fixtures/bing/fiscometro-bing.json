@@ -1,0 +1,40 @@
+{
+ "source": "bing",
+ "site": "https://fiscometro.it",
+ "links": {
+  "hasData": true,
+  "collectedAt": "2026-12-07T19:15:00.000Z",
+  "pages": [
+   {"path": "/stipendio-netto/", "inbound": 14},
+   {"path": "/tredicesima/", "inbound": 3},
+   {"path": "/guide/forfettario-2027/", "inbound": 1}
+  ],
+  "totalPages": 1,
+  "details": [
+   {"path": "/tredicesima/", "totalPages": 1, "links": [
+    {"source": "https://forum.example.it/thread/123", "anchor": "calcolo tredicesima"},
+    {"source": "https://blog.example.org/tredicesima-2026", "anchor": "fiscometro"}
+   ]}
+  ],
+  "notes": ["partial counts: read 5 of 7 result pages"]
+ },
+ "keywords": {
+  "hasData": true,
+  "collectedAt": "2026-12-07T19:15:00.000Z",
+  "market": {"country": "it", "language": "it-IT"},
+  "relatedWindow": {"from": "2026-09-09", "to": "2026-12-07"},
+  "keywords": [
+   {"query": "tredicesima netta", "origin": "gsc",
+    "weeks": [{"date": "2026-11-09", "impressions": 120, "broadImpressions": 400},
+              {"date": "2026-11-16", "impressions": 180, "broadImpressions": 520},
+              {"date": "2026-11-23", "impressions": 260, "broadImpressions": 700},
+              {"date": "2026-11-30", "impressions": 340, "broadImpressions": 900}],
+    "related": [{"query": "tredicesima netta calcolo", "impressions": 90, "broadImpressions": 300},
+                {"query": "quando arriva la tredicesima", "impressions": 210, "broadImpressions": 800}]},
+   {"query": "forfettario 2027", "origin": "gsc",
+    "weeks": [{"date": "2026-11-30", "impressions": 40, "broadImpressions": 95}],
+    "related": null}
+  ],
+  "notes": ["GetRelatedKeywords \"forfettario 2027\": HTTP 400"]
+ }
+}

@@ -11,7 +11,7 @@ main or deploys.
 orca/seo-growth/
   data/thresholds.json   floors and caps (the floor, 2 open PRs, 28-day cool-down, ...)
   scripts/
-    pull.sh              admin API (summary, pages, queries) + feeds + Google status + top pages' HTML,
+    pull.sh              admin API (summary, pages, queries, bing) + feeds + Google status + top pages' HTML,
                          their internal links' status, robots.txt
     score.py             the pull -> ranked candidates.json, with every guardrail applied
     ledger.py            per-page experiment ledger, and the candidates a run passed on
@@ -79,10 +79,17 @@ nothing about a site: each site's data lives in its own repo, in `.claude/seo-gr
 
 - Used: GSC and Bing through the site's admin, Cloudflare, CrUX, the sites' own pages and
   robots.txt, the panel on the Claude and OpenCode Go subscriptions.
-- Not wired yet, free with the Bing key the admin already holds: Bing query and page rows (the
-  admin collects them, `/admin/api/queries` serves GSC only), inbound links (GetLinkCounts,
-  GetUrlLinks) and keyword impressions (GetKeywordStats, GetRelatedKeywords). Each needs a change in
-  the site's admin Worker, in the site's repo.
+- Bing, free with the key the admin already holds (both admins since 2026-12-07): `pull.sh` saves
+  `GET /admin/api/bing` as `bing.json` (inbound links per page from GetLinkCounts, who links with
+  what anchor from GetUrlLinks, weekly impressions and related searches from GetKeywordStats and
+  GetRelatedKeywords); `/admin/api/queries` and `/pages` carry Bing's own rows in their `bing`
+  field. score.py adds them to each candidate as `evidence.bing` (its pages' inbound links and Bing
+  rows, its queries' Bing rows and keyword research) and sums them up in `bing` in candidates.json,
+  with the Bing queries GSC does not have. Evidence only: Bing never makes a candidate nor changes a
+  score, and a related keyword is wording evidence for a page that exists, never a reason for a new
+  one. A site that does not serve the endpoint is a note, not a stop. The admin's own Bing notes go
+  to `notes`; a GetRelatedKeywords HTTP 4xx (Bing refused the startDate/endDate the admin sends) is
+  an owner note: the fix is in the site's admin Worker.
 - Not used: Google autocomplete and Google Trends (no official API open to automated use; their
   terms forbid scraping), any paid API (DataForSEO, OpenAI): the owner pays for none.
 
