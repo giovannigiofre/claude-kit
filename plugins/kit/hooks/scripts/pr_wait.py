@@ -25,6 +25,10 @@ on the first of:
                  coordinator instead of waiting more
     2  error     a usage error, or gh failing 5 times in a row (gh not logged in, no network)
 
+A GitHub Actions job that GitHub never started because of the account's billing or spending
+limit (its check-run annotation says so) counts as not run, not failing: the exit says so, and
+the local gate record on the head is what counts. With no local gate such a PR is not ready.
+
 Each exit prints `PR_WAIT: <word>` and one line per reason, then what to do. What was reported
 is kept in `<git common dir>/kit-pr-wait/<owner>_<repo>_<n>.json`, so the next wait wakes only
 for what is new: the same failure or comment never wakes twice. A comment counts as the agent's
@@ -54,6 +58,8 @@ PASSED = {"SUCCESS", "NEUTRAL", "SKIPPED"}
 GH_FAILS = 5  # gh failing this many polls in a row ends the wait (exit 2)
 FIELDS = ("number,url,state,isDraft,mergeable,mergeStateStatus,headRefName,headRefOid,baseRefName,"
           "baseRefOid,reviewDecision,statusCheckRollup,comments,reviews")
+NO_GATE = "no gate in kit.json"
+BILLING_NOTE = "GitHub CI did not run (billing or spending limit): the local gate on the head is what counts"
 UNITS = {"s": 1, "m": 60, "h": 3600, "d": 86400}
 
 
@@ -112,6 +118,42 @@ def inline_comments(repo, number):
             for r in rows if isinstance(r, dict)]
 
 
+def job_id(check):
+    """The check-run id of a GitHub Actions job (it ends its detailsUrl), or "" for other checks."""
+    m = re.search(r"/actions/runs/\d+/job/(\d+)", check.get("detailsUrl") or "")
+    return m.group(1) if m else ""
+
+
+def not_started_for_billing(annotations):
+    """True when every failure annotation says GitHub did not start the job for billing."""
+    said = [str(a.get("message") or "").lower() for a in annotations
+            if isinstance(a, dict) and a.get("annotation_level") == "failure"]
+    return bool(said) and all("job was not started" in m and ("payments have failed" in m or "spending limit" in m)
+                              for m in said)
+
+
+def billing_blocked(repo, view, cache):
+    """(ids of failed jobs GitHub never started for billing, the cache for this head's jobs). One
+    call per failed job: a new head or a re-run has new ids. An unanswered call is not cached,
+    and the job counts as failing meanwhile."""
+    known = {}
+    for c in view.get("statusCheckRollup") or []:
+        cid = job_id(c)
+        if not cid or (c.get("conclusion") or "").upper() != "FAILURE":
+            continue
+        if cid in cache:
+            known[cid] = cache[cid]
+            continue
+        code, out, _ = gh(["api", f"repos/{repo}/check-runs/{cid}/annotations"])
+        try:
+            rows = json.loads(out) if code == 0 else None
+        except ValueError:
+            rows = None
+        if isinstance(rows, list):
+            known[cid] = not_started_for_billing(rows)
+    return {cid for cid, blocked in known.items() if blocked}, known
+
+
 def login():
     code, out, _ = gh(["api", "user", "--jq", ".login"])
     return out.strip() if code == 0 else ""
@@ -124,8 +166,9 @@ def repo_of(view):
 
 # --- the verdict -----------------------------------------------------------------------------
 
-def checks(view):
-    """(failing names, pending names) from the status check rollup."""
+def checks(view, not_run=()):
+    """(failing names, pending names) from the status check rollup. A job whose id is in
+    `not_run` never started: neither failing nor pending."""
     failing, pending = [], []
     for c in view.get("statusCheckRollup") or []:
         name = c.get("name") or c.get("context") or "?"
@@ -138,7 +181,7 @@ def checks(view):
             continue
         if (c.get("status") or "").upper() != "COMPLETED":
             pending.append(name)
-        elif (c.get("conclusion") or "").upper() in FAILED:
+        elif (c.get("conclusion") or "").upper() in FAILED and job_id(c) not in not_run:
             failing.append(name)
     return failing, pending
 
@@ -164,7 +207,7 @@ def gate_on_head(root, config, view, which="auto"):
     """(ok, reason) for the kit's gate on the PR's head commit; ok when the project has no gate."""
     names = [n for n in (("verify", "check") if which == "auto" else (which,)) if (config or {}).get(n)]
     if which == "none" or not names:
-        return True, "no gate in kit.json"
+        return True, NO_GATE
     import gate
     name, head = names[0], view.get("headRefOid") or ""
     rec = gate.read_record(root, name, view.get("headRefName"))
@@ -178,7 +221,7 @@ def gate_on_head(root, config, view, which="auto"):
     return False, f"`{name}` last passed on {str(rec.get('head'))[:10]}, not on the head {head[:10]}: run it again"
 
 
-def evaluate(view, state, gate_state=(True, ""), behind=None, extra=(), ignore=()):
+def evaluate(view, state, gate_state=(True, ""), behind=None, extra=(), ignore=(), not_run=()):
     """(code or None to keep waiting, reasons, new keys to remember). Pure: no I/O."""
     told = set(state.get("told") or [])
     status = (view.get("state") or "").upper()
@@ -206,7 +249,11 @@ def evaluate(view, state, gate_state=(True, ""), behind=None, extra=(), ignore=(
     if behind and mergeable != "CONFLICTING":
         act(f"behind:{view.get('baseRefOid')}",
             f"{view.get('baseRefName')} moved {behind} commit(s) ahead (something merged): rebase on it, run the gate, push")
-    failing, pending = checks(view)
+    failing, pending = checks(view, not_run)
+    if not_run and gate_state[1] == NO_GATE:  # nothing verified this head, on GitHub or here
+        blockers.append("GitHub CI did not run (billing) and there is no local gate")
+        act(f"nogate:{head}", "GitHub CI did not run (billing) and there is no local gate: "
+                              "nothing verified this head, report it")
     for name in failing:
         blockers.append(f"check {name} failing")
         act(f"fail:{head}:{name}", f"check failed: {name} (gh run view <id> --log-failed)")
@@ -360,7 +407,8 @@ def main(argv=None):
         if base and repo and base != state.get("base_checked"):
             state.update(base_checked=base, behind=behind_by(repo, base, view.get("headRefOid") or ""))
         gate_state = gate_on_head(root, config, view, opts["--gate"])
-        code, reasons, keys = evaluate(view, state, gate_state, state.get("behind"), extra, set(ignore))
+        not_run, state["billing"] = billing_blocked(repo, view, state.get("billing") or {})
+        code, reasons, keys = evaluate(view, state, gate_state, state.get("behind"), extra, set(ignore), not_run)
         if code == READY and not once:  # ready, and still so after --settle: a bot's review comes first
             ready_since = ready_since or (time.time(), view.get("headRefOid"))
             if ready_since[1] != view.get("headRefOid"):
@@ -384,6 +432,8 @@ def main(argv=None):
                     pass
             else:
                 save_state(path, state)
+            if not_run and code != CLOSED and gate_state[1] != NO_GATE:
+                reasons = reasons + [BILLING_NOTE]
             report(code, reasons, view, once)
             return code
         shape = (view.get("headRefOid"), view.get("mergeable"), json.dumps(checks(view)), len(reviews))
