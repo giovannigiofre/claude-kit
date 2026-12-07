@@ -556,6 +556,208 @@ class SchemaLint(Case):
         self.assertEqual(p.returncode, 0, p.stdout)
 
 
+class SiteAudit(Case):
+    """site_audit.py on a built dist (and a run's html/ with link statuses), then score.py on its audit.json."""
+
+    ORIGIN = "https://fiscometro.it"
+
+    def page(self, path, title="Calcolo netto 2026", canonical=None, extra="", lang="it", body="<h1>Netto</h1>"):
+        canonical = self.ORIGIN + path if canonical is None else canonical
+        d = self.tmp / "dist" / path.strip("/")
+        d.mkdir(parents=True, exist_ok=True)
+        (d / "index.html").write_text(
+            f'<html lang="{lang}"><head><title>{title}</title><meta name="description" content="d {path}">'
+            + (f'<link rel="canonical" href="{canonical}">' if canonical else "") + extra
+            + f"</head><body>{body}</body></html>")
+
+    def audit(self, *args):
+        p = py("site_audit.py", self.tmp / "dist", "--origin", self.ORIGIN, "--out", self.tmp / "a.json", *args)
+        return p, json.loads((self.tmp / "a.json").read_text())
+
+    def codes(self, out, path):
+        return {i["code"]: i["severity"] for p in out["pages"] if p["path"] == path for i in p["issues"]}
+
+    def test_clean_pages_pass(self):
+        self.page("/a/", title="Pagina A")
+        self.page("/b/", title="Pagina B")
+        p, out = self.audit()
+        self.assertEqual(p.returncode, 0, p.stdout)
+        self.assertEqual(out["errors"], 0)
+        self.assertEqual(out["pages_checked"], 2)
+
+    def test_indexability_and_duplicates(self):
+        self.page("/a/", extra='<meta name="robots" content="noindex, follow">')
+        self.page("/b/", canonical=self.ORIGIN + "/c/", title="Altro")
+        self.page("/c/")
+        self.page("/d/")
+        self.page("/e/", title="", body="<h1>x</h1><h1>y</h1>")
+        p, out = self.audit()
+        self.assertEqual(p.returncode, 1)
+        self.assertEqual(self.codes(out, "/a/").get("noindex"), "error")
+        self.assertEqual(self.codes(out, "/b/").get("canonical-elsewhere"), "error")
+        # /c/ and /d/ share a title; /a/ (noindex) and /b/ (canonicalised) are already de-duplicated
+        self.assertEqual(self.codes(out, "/c/").get("duplicate-title"), "error")
+        self.assertEqual(self.codes(out, "/d/").get("duplicate-title"), "error")
+        self.assertNotIn("duplicate-title", self.codes(out, "/a/"))
+        self.assertEqual(self.codes(out, "/e/"), {"missing-title": "error", "multiple-h1": "warn"})
+
+    def test_hreflang_set_for_a_multilingual_site(self):
+        o = self.ORIGIN
+        alt = lambda *pairs: "".join(f'<link rel="alternate" hreflang="{c}" href="{o}{h}">' for c, h in pairs)
+        self.page("/de/", title="DE", lang="de", extra=alt(("de-CH", "/de/"), ("fr-CH", "/fr/"), ("x-default", "/de/")))
+        self.page("/fr/", title="FR", lang="fr", extra=alt(("fr-CH", "/fr/")))
+        self.page("/it/", title="IT", lang="de", extra=alt(("it_CH", "/en/"), ("it-CH", "/it/")))
+        p, out = self.audit()
+        self.assertEqual(self.codes(out, "/de/"), {"hreflang-not-reciprocal": "error"})
+        self.assertNotIn("hreflang-not-reciprocal", self.codes(out, "/fr/"))
+        it = self.codes(out, "/it/")
+        self.assertEqual(it.get("hreflang-invalid"), "error")
+        self.assertEqual(it.get("html-lang-mismatch"), "warn")
+
+    def test_broken_internal_link_from_the_run_html(self):
+        html = self.tmp / "html"
+        html.mkdir()
+        (html / "0.html").write_text('<html><head><title>T</title><link rel="canonical" href="https://fiscometro.it/a/">'
+                                     '</head><body><h1>x</h1><a href="/gone/">g</a> <a href="../moved">m</a>'
+                                     '<a href="https://other.example/">o</a><a href="/logo.png">i</a></body></html>')
+        (html / "_paths.tsv").write_text("0.html\t/a/\n")
+        listed = py("site_audit.py", html, "--origin", self.ORIGIN, "--list-links")
+        self.assertEqual(listed.stdout.split(), ["https://fiscometro.it/gone/", "https://fiscometro.it/moved"])
+        (self.tmp / "links.tsv").write_text("404\thttps://fiscometro.it/gone/\n301\thttps://fiscometro.it/moved\n")
+        p = py("site_audit.py", html, "--origin", self.ORIGIN, "--links", self.tmp / "links.tsv", "--out", self.tmp / "a.json")
+        out = json.loads((self.tmp / "a.json").read_text())
+        codes = self.codes(out, "/a/")
+        self.assertEqual(codes["broken-internal-link"], "error")
+        self.assertEqual(codes["redirecting-internal-link"], "warn")
+        self.assertIn("/gone/ (404)", p.stdout)
+
+    def test_a_page_that_redirects_is_not_audited_as_itself(self):
+        # nettoswiss.ch/ answers 301 -> /en/: curl follows it, and /en/'s canonical and hreflang are right for /en/
+        html = self.tmp / "html"
+        html.mkdir()
+        en = ('<html lang="en"><head><title>Net salary</title><link rel="canonical" href="https://nettoswiss.ch/en/">'
+              '<link rel="alternate" hreflang="en" href="https://nettoswiss.ch/en/"></head><body><h1>x</h1></body></html>')
+        (html / "0.html").write_text(en)
+        (html / "1.html").write_text(en)
+        (html / "_paths.tsv").write_text("0.html\t/\thttps://nettoswiss.ch/en/\n1.html\t/en/\thttps://nettoswiss.ch/en/\n")
+        p = py("site_audit.py", html, "--origin", "https://nettoswiss.ch", "--out", self.tmp / "a.json")
+        out = json.loads((self.tmp / "a.json").read_text())
+        self.assertEqual(p.returncode, 0, p.stdout)
+        self.assertEqual(out["redirected"], [{"path": "/", "to": "https://nettoswiss.ch/en/"}])
+        self.assertEqual(out["pages_checked"], 1)
+        lint = py("schema_lint.py", html)
+        self.assertEqual(lint.returncode, 0, lint.stdout)
+
+    def test_robots_blocking_search_crawlers(self):
+        self.page("/a/")
+        robots = self.tmp / "robots.txt"
+        robots.write_text("User-agent: GPTBot\nUser-agent: OAI-SearchBot\nDisallow: /\n\n"
+                          "User-agent: *\nDisallow: /admin/\n\nUser-agent: PerplexityBot\nDisallow: /\n"
+                          "User-agent: Googlebot\nAllow: /\n")
+        _, out = self.audit("--robots", robots)
+        detail = out["site"][0]["detail"]
+        self.assertIn("OAI-SearchBot, PerplexityBot", detail)
+        self.assertNotIn("GPTBot", detail, "a training crawler is the owner's choice, not a finding")
+        self.assertNotIn("Googlebot", detail)
+
+    def write_audit(self, *pages, site=()):
+        (self.run / "audit.json").write_text(json.dumps({"pages": [{"path": p, "issues": i} for p, i in pages],
+                                                         "site": list(site)}))
+
+    def allow_tech(self):
+        site = self.tmp / "site"
+        shutil.copytree(FIX / "repos" / "fiscometro" / ".claude" / "seo-growth", site)
+        cfg = json.loads((site / "site.json").read_text())
+        cfg["allowed_types"].append("tech-fix")
+        (site / "site.json").write_text(json.dumps(cfg))
+        return {**self.env, "SEO_GROWTH_SITE": str(site)}
+
+    def test_errors_on_pages_with_impressions_are_candidates(self):
+        noindex = [{"code": "noindex", "severity": "error", "detail": "meta robots noindex"}]
+        self.write_audit(("/ral/30000/", noindex),
+                         ("/addizionali/", [{"code": "broken-internal-link", "severity": "error", "detail": "x"}]),
+                         ("/guide/scadenze-fiscali-dicembre-2026/", noindex),
+                         ("/partita-iva/", [{"code": "title-too-long", "severity": "warn", "detail": "x"}]))
+        out = self.score(env=self.allow_tech())
+        tech = {c["page"]: c for c in out["candidates"] + out["below_floor"] if c["type"] == "tech-fix"}
+        self.assertEqual(tech["/ral/30000/"]["score"], 200, "a noindexed page puts all its clicks at risk")
+        self.assertEqual(tech["/ral/30000/"]["preference"], 1)
+        self.assertEqual(tech["/addizionali/"]["score"], 20)
+        self.assertNotIn("/guide/scadenze-fiscali-dicembre-2026/", tech, "80 impressions: under the minimum")
+        self.assertNotIn("/partita-iva/", tech, "a warning is not a candidate")
+
+    def test_type_not_allowed_becomes_an_owner_note(self):
+        self.write_audit(("/ral/30000/", [{"code": "noindex", "severity": "error", "detail": "noindex"}]),
+                         site=[{"code": "robots-blocks-search", "severity": "error",
+                                "detail": "robots.txt keeps OAI-SearchBot off the whole site"}])
+        out = self.score()
+        self.assertFalse([c for c in out["candidates"] if c["type"] == "tech-fix"])
+        notes = " | ".join(out["owner_notes"])
+        self.assertIn("tech-fix is not in site.json allowed_types", notes)
+        self.assertIn("/ral/30000/", notes)
+        self.assertIn("OAI-SearchBot", notes)
+
+
+class OpenSeoIdeas(Case):
+    """The GSC and panel ideas taken from OpenSEO: best-page striking distance, rank moves, panel metrics."""
+
+    def test_striking_distance_skips_a_query_another_page_already_wins(self):
+        self.edit("queries.json", lambda d: d["rows"].append(
+            {"query": "partita iva forfettario", "type": "guide", "topPage": "/guide/forfettario-2027/", "pages": 2,
+             "clicks": 4, "impressions": 2000, "ctr": 0.002, "position": 11.0, "previous": None}))
+        out = self.score()
+        cid = "striking-distance:/guide/forfettario-2027/:partita iva forfettario"
+        self.assertNotIn(cid, self.ids(out) + out["also_eligible"])
+        self.assertTrue(any("already ranks 3.0" in r for r in self.dropped(out, cid)))
+        self.assertIn("striking-distance:/guide/forfettario-2027/:forfettario 2027", self.ids(out) + out["also_eligible"])
+
+    def test_rank_moves_from_the_previous_window(self):
+        def prev(d):
+            pos = {"forfettario 2027": 6.0, "naspi 2027": 13.0, "tredicesima netta": 5.0, "imu saldo dicembre": 8.0}
+            for r in d["rows"]:
+                if r["query"] in pos:
+                    r["previous"] = {"clicks": 1, "impressions": 1, "position": pos[r["query"]]}
+        self.edit("queries.json", prev)
+        moves = self.score()["rank_moves"]
+        self.assertEqual([m["query"] for m in moves["lost"]], ["forfettario 2027", "imu saldo dicembre"])
+        self.assertEqual(moves["lost"][0]["change"], 5.5)
+        self.assertEqual([m["query"] for m in moves["gained"]], ["naspi 2027"])
+
+    def write_panel(self, results_per_run):
+        (self.state / "panel").mkdir()
+        for i, results in enumerate(results_per_run):
+            (self.state / "panel" / f"2026-10-{10 + 2 * i:02d}.json").write_text(json.dumps({"results": results}))
+
+    def test_branded_prompts_stay_out_and_the_panel_reports_mentions_and_rivals(self):
+        site = self.tmp / "site"
+        shutil.copytree(FIX / "repos" / "fiscometro" / ".claude" / "seo-growth", site)
+        panel = json.loads((site / "panel.json").read_text())
+        panel["prompts"].append({"id": "fm-brand", "prompt": "Fiscometro è affidabile per la tredicesima?",
+                                 "page": "/tredicesima/"})
+        (site / "panel.json").write_text(json.dumps(panel))
+        run = [{"id": "fm-naspi", "cited": False, "mentioned": True, "competitors": ["inps.it", "money.it"]},
+               {"id": "fm-cuneo", "cited": False, "competitors": ["inps.it"]},
+               {"id": "fm-tredicesima", "cited": True, "competitors": ["money.it"]},
+               {"id": "fm-brand", "cited": False, "competitors": ["trustpilot.com"]}]
+        self.write_panel([run] * 3)
+        data = self.tmp / "data"  # every eligible candidate in the output, so the panel's can be read whole
+        shutil.copytree(AGENT / "data", data)
+        th = json.loads((data / "thresholds.json").read_text())
+        th["top_n_for_claude"] = 50
+        (data / "thresholds.json").write_text(json.dumps(th))
+        out = self.score(env={**self.env, "SEO_GROWTH_SITE": str(site), "SEO_GROWTH_DATA": str(data)})
+        info = out["ai_panel"]
+        self.assertEqual(info["branded_prompts"], ["fm-brand"])
+        self.assertEqual(info["cited_last_run"], "1/3")
+        self.assertEqual(info["mentioned_last_run"], "1/3")
+        self.assertEqual(info["cited_instead"], [{"domain": "inps.it", "prompts": 2}, {"domain": "money.it", "prompts": 1}])
+        self.assertEqual(len(info["trend"]), 3)
+        ids = [c["id"] for c in out["candidates"] + out["below_floor"]] + out["also_eligible"]
+        self.assertNotIn("ai-citation:/tredicesima/", ids, "a branded prompt is never a candidate")
+        naspi = next(c for c in out["candidates"] + out["below_floor"] if c["id"] == "ai-citation:/guide/naspi-2027-importi/")
+        self.assertEqual(naspi["evidence"]["mentioned_runs"], 3)
+
+
 class Ledger(Case):
     def test_add_set_due(self):
         add = py("ledger.py", "add", "--project", "fiscometro", "--type", "low-ctr", "--page", "/tredicesima/",
