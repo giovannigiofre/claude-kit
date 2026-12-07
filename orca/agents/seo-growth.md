@@ -47,13 +47,16 @@ Method
    If `decision.action` is `stop` (pre-launch, autopilot paused, no data,
    cap of open PRs reached), go to step 7 with that one line.
 3. AI panel, only when candidates.json says `panel_due` (every 28 days):
-   for each prompt in `SITE/panel.json`,
-   one web search with the prompt exactly as written. Record whether
-   the site's domain is among the cited or top results (`cited`), its
-   rank, whether the answer names the site without citing it
-   (`mentioned`), and up to 5 other cited domains, in
-   `STATE/panel/<today>.json` as `{"date", "results": [{"id", "cited",
-   "mentioned", "rank", "competitors"}]}`. Prompts that name the site are
+   `python3 -I AGENT_DIR/scripts/panel_engines.py --project PROJECT`
+   (in the background, it can take 15 minutes; wait for it, never poll).
+   It asks every prompt in `SITE/panel.json`, worded the same, to each
+   engine in thresholds.json (`claude -p` on the subscription, OpenCode
+   Go models), reads cited / mentioned / rank / other domains from the
+   answers and writes `STATE/panel/<today>.json`. Exit 1 (the baseline
+   engine did not answer every prompt): do the missing prompts yourself,
+   one web search each with the prompt exactly as written, and add them
+   to that file in its shape. Its error lines (e.g. OpenCode web search
+   not enabled) go on the OWNER line. Prompts that name the site are
    branded: score.py keeps them out of the rates and the candidates. No
    other searches for the panel. Then run score.py again. An uncited
    prompt whose page ranks below 10 is a ranking problem: score.py lists
@@ -89,6 +92,9 @@ Method
    - tech-fix (site_audit.py's errors): fix the cause in the template
      or the data (the page's own canonical, the hreflang set both ways,
      the link's target), never by adding noindex or removing a page.
+     A noindex or canonical set on purpose (a translation kept out of
+     the index until reviewed, a comment or rule in the repo saying so)
+     is not a defect: pass on it with ledger.py pass and its reason.
      robots.txt is the owner's: a blocked crawler is an OWNER line.
    - never a page per city, canton or query variant; a new guide only
      within the site's weekly guide cap.

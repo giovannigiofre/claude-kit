@@ -511,7 +511,15 @@ class Scorer:
             if not x.get("cited"):
                 for c in set(x.get("competitors") or []):
                     counts[c] = counts.get(c, 0) + 1
-        return {"last_run": runs[-1].stem, "branded_prompts": sorted(brand),
+        lr = read(runs[-1], {})
+        engines = {}
+        for e in lr.get("engines") or []:  # panel_engines.py: the same prompts on each engine
+            rows = [(x.get("engines") or {}).get(e) or {} for x in last]
+            ok = [r for r in rows if r.get("cited") is not None]
+            engines[e] = {"cited": f"{sum(1 for r in ok if r['cited'])}/{len(ok)}",
+                          "mentioned": sum(1 for r in ok if r.get("mentioned")),
+                          "errors": sorted({r["error"] for r in rows if r.get("error")})[:3]}
+        return {"last_run": runs[-1].stem, "branded_prompts": sorted(brand), "engines": engines,
                 "cited_last_run": f"{trend[-1]['cited']}/{trend[-1]['prompts']}",
                 "mentioned_last_run": f"{trend[-1]['mentioned']}/{trend[-1]['prompts']}", "trend": trend,
                 "cited_instead": [{"domain": k, "prompts": v} for k, v in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))[:5]]}
