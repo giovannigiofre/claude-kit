@@ -186,8 +186,70 @@ def report_checks(tmp):
     other = models.item_row(P("/x/item-2"), [("t1", "cost", "model=claude-sonnet-5-5 effort=medium usd=0.50 type=kit:implementer"),
                                              ("t2", "verdict", "PASS, agent v2")])
     assert models.item_row(P("/x/old"), [("t1", "cost", "in=1 out=1 agent=a9")]) is None, "a line from before models is skipped"
+    assert (row["impl_usd"], row["ver_usd"], row["merged"]) == (10.0, 2.5, False), row
     [t] = models.table([row, other])
     assert (t["items"], t["reviewed"], t["first_pass"], t["rounds_to_pass"], t["moved"], t["usd_per_item"]) == (2, 2, 1, 1.5, 1, 6.5), t
+    assert (t["first_pass_rate"], t["impl_usd_per_item"], t["ver_usd_per_item"], t["merged_prs"]) == (50, 5.25, 2.5, 0), t
+    # archived with a PR named: a merged PR; the coordinator's own "verifier FAIL/PASS" words count
+    # only when no verdict line exists (a verifier briefed without the item writes none)
+    said = [("t1", "cost", "model=claude-sonnet-5-5 effort=medium usd=3.00 type=kit:implementer agent=a3"),
+            ("t2", "review", "PR #598 sha 8309ee56; verifier a9 started"),
+            ("t3", "working", "verifier FAIL 8309ee56: no step cap"),
+            ("t4", "review", "verifier PASS 0fb8ecaa; merge after #596")]
+    merged = models.item_row(P("/x/item-3"), said, archived=True)
+    assert merged["verdicts"] == ["FAIL", "PASS"] and merged["merged"] and merged["pr"] == "598", merged
+    assert not models.item_row(P("/x/item-3"), said)["merged"], "an open item is not a merged PR"
+    both = log + [("t6", "working", "verifier FAIL again in words")]
+    assert models.item_row(P("/x/item-1"), both)["verdicts"] == ["FAIL", "PASS"], "verdict lines win over words"
+    [t] = models.table([merged])
+    assert (t["merged_prs"], t["usd_per_merged_pr"], t["first_pass"], t["rounds_to_pass"]) == (1, 3.0, 0, 2.0), t
+    assert models.role("kit-llm:ai-engineer") == "implementer" and models.role("kit:verifier") == "verifier"
+    assert models.role("Explore") == "other"
+
+
+def worker_cost_checks(tmp):
+    """worker_cost.py: a session Orca started leaves one record per session with its model, effort,
+    dollars, type, Orca task and the PR its `gh pr create` printed; a Stop soon after another does
+    not rewrite it; models.py sums the records; outside Orca nothing is written."""
+    sys.path.insert(0, str(SCRIPT.parent))
+    import models
+    import worker_cost
+    repo = Path(tmp) / "orca-repo"
+    (repo / ".claude").mkdir(parents=True)
+    (repo / ".claude" / "kit.json").write_text("{}")
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    usage = {"input_tokens": 1_000_000, "output_tokens": 100_000}
+    rows = [user("You are a dispatched worker.\nYour task ID is: task_abc123\n=== TASK ===\nfix it"),
+            {"type": "assistant", "effort": "medium", "message": {"id": "r1", "model": "claude-sonnet-5-5", "usage": usage,
+             "content": [{"type": "tool_use", "id": "p1", "name": "Bash", "input": {"command": "gh pr create --fill"}}]}},
+            result("p1", "https://github.com/o/r/pull/42"),
+            call("p2", "Bash", {"command": "gh pr view 7"}), result("p2", "https://github.com/o/r/pull/7")]
+    transcript = Path(tmp) / "worker.jsonl"
+    transcript.write_text("".join(json.dumps(r) + "\n" for r in rows))
+    data = {"session_id": "sess-1", "transcript_path": str(transcript), "hook_event_name": "SessionEnd", "cwd": str(repo)}
+    env = {"ORCA_AGENT_SESSION_ID": "orca-1"}
+    path = worker_cost.record(repo, data, environ=env, now=1000)
+    rec = json.loads(path.read_text())
+    assert path.parent.name == "costs" and path.name == "sess-1.json", path
+    assert (rec["model"], rec["effort"], rec["usd"], rec["type"], rec["task"], rec["pr"], rec["orca_session"]) == \
+        ("claude-sonnet-5-5", "medium", 3.0, "orca-worker", "task_abc123", "42", "orca-1"), rec
+    stop = dict(data, hook_event_name="Stop")
+    assert worker_cost.record(repo, stop, environ=env, now=path.stat().st_mtime + 5) is None, "a Stop right after is skipped"
+    assert worker_cost.record(repo, stop, environ=env, now=path.stat().st_mtime + 600) == path
+    assert worker_cost.kind({"agent_type": "kit:implementer"}, True, {}) == "kit:implementer"
+    assert worker_cost.kind({}, False, {"ORCA_BOT_TOOLS_TOKEN": "x"}) == "orca-bot"
+    [t] = models.orca_table(models.orca_rows(repo))
+    assert (t["model"], t["type"], t["sessions"], t["prs"], t["usd"], t["usd_per_pr"]) == \
+        ("sonnet-5-5", "orca-worker", 1, 1, 3.0, 3.0), t
+    # the hook itself: outside Orca it writes nothing
+    other = dict(data, session_id="sess-2")
+    clean = {k: v for k, v in os.environ.items() if not k.startswith("ORCA_") and k != "CLAUDE_CODE_ENTRYPOINT"}
+    subprocess.run([sys.executable, str(SCRIPT.parent / "worker_cost.py")], input=json.dumps(other), text=True,
+                   env=clean, check=True, timeout=30)
+    assert not (path.parent / "sess-2.json").exists(), "no record outside Orca"
+    subprocess.run([sys.executable, str(SCRIPT.parent / "worker_cost.py")], input=json.dumps(other), text=True,
+                   env=dict(clean, ORCA_AGENT_SESSION_ID="orca-2"), check=True, timeout=30)
+    assert (path.parent / "sess-2.json").exists(), "a record under Orca"
 
 
 def main():
@@ -222,6 +284,7 @@ def main():
         minutes_checks(tmp)
         model_checks(tmp)
         report_checks(tmp)
+        worker_cost_checks(tmp)
     # the verifier's report since 1.16: a QUESTIONS block ends the PROBLEMS block (a question is not a
     # problem), and a preflight stop carries its reason after CANNOT_VERIFY
     sys.path.insert(0, str(SCRIPT.parent))

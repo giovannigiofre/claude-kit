@@ -16,6 +16,8 @@ never writes it.
 - After you merge a PR, list the repo's other open PRs (`gh pr list`) and send each one's worker
   one line: "main moved (PR #<n> merged): rebase on origin/main, run the gate, push, wait again."
   A PR whose worker has ended goes to a new worker with that line as its brief.
+- A worker on Sonnet gets the kit's Sonnet checklist at the end of its brief (the six lines under
+  "A Sonnet implementer" in the kit's `skills/lead/briefs.md`) and answers each one in its report.
 ```
 
 ## Lessons (kit 2.3.0)

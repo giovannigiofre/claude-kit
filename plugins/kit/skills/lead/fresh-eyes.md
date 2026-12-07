@@ -36,7 +36,7 @@ at `medium`, a stronger reader than the writer it checks.
 
 | The brief | model | effort |
 | --- | --- | --- |
-| clear DONE WHEN and PLACES, low or medium risk: the default | `sonnet` | `medium` |
+| clear DONE WHEN and PLACES, low or medium risk: the default (its brief gets the Sonnet checklist, briefs.md) | `sonnet` | `medium` |
 | a bug in existing code, a flaky test, a change that must find every caller or reader | `sonnet` | `high` |
 | high risk: auth, payments or money, a data migration or deletion, security, legal or tax rules | `opus` | `medium` |
 | large or reads two ways | fresh eyes first, then by the rows above | |
@@ -61,8 +61,9 @@ never for code.
   75%): finish and review what runs, and tell the user. Off a subscription there is no reading and
   nothing is refused.
 - `python3 <kit>/hooks/scripts/models.py` prints, per starting model and effort, items, first-review
-  passes, rounds to PASS, moves to another model and dollars per item, from the `cost` lines the
-  kit writes: check the table against it when the user asks or every few weeks.
+  passes and their rate, rounds to PASS, moves to another model, implementer and verifier dollars
+  per item and dollars per merged PR, from the `cost` lines the kit writes, and a table of Orca
+  workers (worker_cost.py): check the table against it when the user asks or every few weeks.
 - `EXPECT:` is for the stall watchdog. Size it to the item, and do not present it to the thread as
   time to fill or to beat: a stated time budget changes how carefully a model works.
 - The user said "use the strongest model for everything" (or the opposite): a RULES line on the board.
