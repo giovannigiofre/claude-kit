@@ -19,7 +19,7 @@
   "decay": {"min_previous_clicks": 30, "drop_pct": 30, "recoverable_share": 0.5},
   "seasonal": {"lead_weeks_min": 4, "lead_weeks_max": 8, "min_score": 20, "query_share": 0.2},
   "news": {"min_cluster_impressions_28d": 50, "score": 25},
-  "ai_panel": {"runs_that_agree": 3, "score": 20, "every_days": 28, "page_max_position": 10, "page_min_impressions_28d": 100},
+  "ai_panel": {"engines": ["claude:sonnet", "opencode:opencode-go/gpt-5.6-luna", "opencode:opencode-go/gemini-4-argon"], "runs_that_agree": 3, "score": 20, "every_days": 28, "page_max_position": 10, "page_min_impressions_28d": 100},
   "schema": {"min_page_impressions_28d": 100, "score": 20},
   "tech": {"min_page_impressions_28d": 100, "score": 20},
   "rank_moves": {"min_impressions_28d": 50, "min_positions": 3, "top": 5},

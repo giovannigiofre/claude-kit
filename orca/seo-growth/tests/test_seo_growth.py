@@ -758,6 +758,62 @@ class OpenSeoIdeas(Case):
         self.assertEqual(naspi["evidence"]["mentioned_runs"], 3)
 
 
+class PanelEngines(Case):
+    """panel_engines.py with stub `claude` and `opencode` on PATH: no model, no network, no key."""
+
+    CLAUDE = """#!/bin/sh
+echo "${ANTHROPIC_API_KEY:-nokey}" >> "$STUB_LOG"
+case "$2" in
+  *tredicesima*) printf '%s\\n' '{"is_error": false, "result": "Vedi https://www.fiscometro.it/tredicesima/ e https://inps.it/x.\\nSOURCE: https://www.money.it/a"}' ;;
+  *NASpI*) echo '{"is_error": false, "result": "Secondo Fiscometro e INPS... SOURCE: https://www.inps.it/naspi"}' ;;
+  *) echo '{"is_error": true, "subtype": "error_max_turns", "result": ""}' ;;
+esac
+"""
+    OPENCODE = """#!/bin/sh
+echo '{"type":"tool_use","part":{"type":"tool","tool":"websearch","state":{"status":"error","error":"Web search cancelled"}}}'
+echo '{"type":"text","part":{"type":"text","text":"SOURCE: https://it.wikipedia.org/wiki/X"}}'
+"""
+
+    def setUp(self):
+        super().setUp()
+        b = self.tmp / "bin"
+        b.mkdir()
+        for name, text in (("claude", self.CLAUDE), ("opencode", self.OPENCODE)):
+            (b / name).write_text(text)
+            (b / name).chmod(0o755)
+        self.log = self.tmp / "claude.log"
+        self.env = {**self.env, "PATH": f"{b}:{os.environ['PATH']}", "STUB_LOG": str(self.log),
+                    "ANTHROPIC_API_KEY": "sk-must-not-reach-the-child"}
+
+    def run_panel(self, *extra):
+        return py("panel_engines.py", "--project", "fiscometro", "--today", TODAY, "--state", self.state,
+                  "--engines", "claude:sonnet,opencode:opencode-go/gpt-5.6-luna", *extra, env=self.env)
+
+    def test_engines_recorded_from_the_answer_text(self):
+        p = self.run_panel("--prompts", "fm-tredicesima,fm-naspi,fm-cuneo")
+        self.assertEqual(p.returncode, 1, p.stdout + p.stderr)  # fm-cuneo: the baseline engine failed
+        out = json.loads((self.state / "panel" / f"{TODAY}.json").read_text())
+        r = {x["id"]: x for x in out["results"]}
+        self.assertEqual((r["fm-tredicesima"]["cited"], r["fm-tredicesima"]["rank"]), (True, 1))
+        self.assertEqual(r["fm-tredicesima"]["competitors"], ["inps.it", "money.it"])
+        self.assertEqual((r["fm-naspi"]["cited"], r["fm-naspi"]["mentioned"]), (False, True))
+        self.assertIsNone(r["fm-cuneo"]["cited"])
+        oc = r["fm-naspi"]["engines"]["opencode:opencode-go/gpt-5.6-luna"]
+        self.assertEqual(oc["competitors"], ["it.wikipedia.org"])
+        self.assertIn("websearch not enabled", oc["error"])
+        self.assertEqual(set(self.log.read_text().split()), {"nokey"}, "the API key never reaches claude -p")
+
+    def test_score_reports_each_engine(self):
+        self.assertEqual(self.run_panel("--prompts", "fm-tredicesima,fm-naspi").returncode, 0)
+        for day in ("2026-09-01", "2026-09-29"):
+            shutil.copy(self.state / "panel" / f"{TODAY}.json", self.state / "panel" / f"{day}.json")
+        eng = self.score()["ai_panel"]["engines"]
+        self.assertEqual(eng["claude:sonnet"]["cited"], "1/2")
+        self.assertEqual(eng["claude:sonnet"]["mentioned"], 1)
+        self.assertEqual(eng["opencode:opencode-go/gpt-5.6-luna"]["cited"], "0/2")
+        self.assertTrue(eng["opencode:opencode-go/gpt-5.6-luna"]["errors"])
+
+
 class Ledger(Case):
     def test_add_set_due(self):
         add = py("ledger.py", "add", "--project", "fiscometro", "--type", "low-ctr", "--page", "/tredicesima/",

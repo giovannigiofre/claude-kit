@@ -16,6 +16,7 @@ orca/seo-growth/
     score.py             the pull -> ranked candidates.json, with every guardrail applied
     ledger.py            per-page experiment ledger, and the candidates a run passed on
     sources.py           RSS/Atom -> news.json, Google status -> rollouts.json, watched pages -> watch.json
+    panel_engines.py     the AI panel on claude -p and OpenCode Go models (agent run only, no API key)
     schema_lint.py       JSON-LD consistency (dateModified = visible date, complete WebApplication)
     site_audit.py        technical audit of the fetched pages (title, noindex, canonical, hreflang, duplicates,
                          broken internal links) and robots.txt; checks after OpenSEO's audit (MIT, no code copied)
@@ -51,7 +52,12 @@ nothing about a site: each site's data lives in its own repo, in `.claude/seo-gr
 - **CTR curve:** the site's own expected CTR per position bucket only when the bucket has 500
   impressions and 30 clicks; else the default curve. A new site's 7 clicks on 600 impressions made
   its own poor CTR the expectation, so no page ever looked low.
-- **AI panel:** the fixed prompts, run with Claude's own web search every 28 days. It is a proxy,
+- **AI panel:** the fixed prompts, run every 28 days by the agent (never the precheck) through
+  `panel_engines.py` on several engines under the owner's subscriptions, no API key: `claude -p`
+  (Claude subscription; the API-key variables are removed from its environment) and OpenCode Go
+  models with OpenCode's web search (`ai_panel.engines`). The first engine is the baseline the
+  3-runs rule reads; the others show which engines cite the site (`ai_panel.engines` in
+  candidates.json). It is a proxy,
   not Google AI Overviews. An uncited prompt becomes a candidate only when its page already ranks
   in the top 10 with 100 impressions; otherwise it is a ranking problem and only a note. Prompts that
   name the site (its domain, the name before the TLD, `brand_names` in site.json) are branded and stay
@@ -69,6 +75,17 @@ nothing about a site: each site's data lives in its own repo, in `.claude/seo-gr
   site, technical errors the site does not let the loop fix (`tech-fix` not in `allowed_types`). The precheck prints them on a skip and posts them as the
   run report.
 
+## Free data sources: what is used and what is not
+
+- Used: GSC and Bing through the site's admin, Cloudflare, CrUX, the sites' own pages and
+  robots.txt, the panel on the Claude and OpenCode Go subscriptions.
+- Not wired yet, free with the Bing key the admin already holds: Bing query and page rows (the
+  admin collects them, `/admin/api/queries` serves GSC only), inbound links (GetLinkCounts,
+  GetUrlLinks) and keyword impressions (GetKeywordStats, GetRelatedKeywords). Each needs a change in
+  the site's admin Worker, in the site's repo.
+- Not used: Google autocomplete and Google Trends (no official API open to automated use; their
+  terms forbid scraping), any paid API (DataForSEO, OpenAI): the owner pays for none.
+
 ## Owner steps, once
 
 1. The analyst token, one for every site, is the Keychain item `seo-growth-analyst` (generic
@@ -77,7 +94,10 @@ nothing about a site: each site's data lives in its own repo, in `.claude/seo-gr
    `ok ok autopilot=true site=<origin>`. Only `pull.sh` and `report.sh` read the item, and the token
    never reaches a shell variable, the environment, argv or an xtrace.
 2. Read the site's `calendar.json` once and set `owner_reviewed_on`.
-3. `sh orca/install.sh` (copies the precheck to `~/.local/share/claude-kit/bin/` and makes the
+3. OpenCode's web search: open `opencode` once, ask anything that needs the web, and answer its
+   "Web Search" question with Allow; until then the OpenCode engines answer from fetched pages only
+   and the panel reports "websearch not enabled".
+4. `sh orca/install.sh` (copies the precheck to `~/.local/share/claude-kit/bin/` and makes the
    kit checkout), then the automation, below.
 
 ## The automation
