@@ -91,7 +91,7 @@ git -C <repo> worktree add -b <branch> <repo>-<id> origin/<default>` with `<repo
 gate. No worktrees possible: one thread at a time in the main checkout, on its own branch. A thread sees nothing of
 this conversation, so the brief carries everything it needs:
 
-- the goal and why, its OUTCOME, the DONE WHEN check with an outside judge, the scope and what is out of it, and `EXPECT:
+- the goal and why, its OUTCOME, the DONE WHEN check with an outside judge, `SCOPE: <in> | OUT: <not now>`, and `EXPECT:
   <minutes sized to the item>` (how long it should run) in the Agent prompt itself: the watchdog reads the prompt, not BRIEF.md;
 - the project rules and skills that apply: a reported failure names `kit:investigate`'s SKILL.md path;
   UI work without kit-ui here: offer it first (`kit:extras`). Thread facts go in a gitignored
@@ -102,8 +102,8 @@ this conversation, so the brief carries everything it needs:
   Sonnet at `medium` by default, `high` for a bug, a flaky test or a change that must find every
   caller, Opus for high risk (auth, money, data migrations, security, legal rules) and after
   Sonnet failed review twice; scouts at `low`, the verifier on its own (Opus, `medium`);
-- the lines of [briefs.md](briefs.md) the work calls for: "Outcome, depth and range" for medium- or high-value work, a migration,
-  a tracked milestone, browser tests, UI text that shows what people typed, the Sonnet checklist on every Sonnet thread;
+- only the lines of [briefs.md](briefs.md) this work calls for, never pasted sections (`I new` flags them); a Sonnet
+  thread gets one line pointing to [sonnet-checklist.md](sonnet-checklist.md) by its absolute path;
 - for an item that is large, architectural or reads two ways, the fresh-eyes check first
   ([fresh-eyes.md](fresh-eyes.md)): fix what it finds in the brief before the thread starts.
 

@@ -24,8 +24,12 @@ checkout of the kit's main branch.
   | Verifier | opus, medium |
 
   Never low effort; Opus high only when the owner asks.
-- A Sonnet worker's spec ends with the kit's Sonnet checklist (the six lines under
-  "A Sonnet implementer" in the kit's `skills/lead/briefs.md`), and its report answers each line.
+- Every line of a spec applies to this work: no pasted sections or generic lists, conditional
+  lines (migration, e2e, UI text) only when the work has them, always `SCOPE: <in> | OUT: <not
+  now>`. A Sonnet spec gets one line, never the list: "answer the Sonnet checklist at
+  ~/.local/share/claude-kit/main/plugins/kit/skills/lead/sonnet-checklist.md in CHECKS; mark lines
+  that do not apply n/a with a word why". Fix what the kit's
+  `hooks/scripts/items.py lint -` prints for the spec.
 - Every spec that ships a PR says: run the project's gate; open the PR; then run
   `python3 ~/.local/share/claude-kit/main/plugins/kit/hooks/scripts/pr_wait.py <pr>` in the
   background (no tokens while waiting) and act on what wakes you (failed check, conflict, base
@@ -36,10 +40,8 @@ checkout of the kit's main branch.
 ## Briefing for outcomes
 
 - Medium- or high-value specs follow "Outcome, depth and range" in the kit's `skills/lead/briefs.md`:
-  an OUTCOME line one level above the task ("main stays green", not "fix this test") with "under
-  OPEN, list what else blocks the OUTCOME"; DONE WHEN judged outside the worker (a command, a test,
-  a measurement against its baseline, real data); the field's methods and raw material named. Same
-  worker, same model: ambition is in the spec, not in more workers.
+  an OUTCOME line one level above the task, with "under OPEN, list what else blocks the OUTCOME";
+  DONE WHEN judged outside the worker. Ambition is in the spec, not in more workers.
 - Work that came back after a fix, or the same kind a third time (flaky tests, a failing nightly job): propose to the
   owner a standing outcome ("keep the suite flake-free") as a Needs you decision, naming what a worker needs to own
   it unattended: access to the data, a way to reproduce, a way to verify. Open those items only once he agrees.

@@ -564,8 +564,9 @@ kit acts on:
   whose LOG names a PR). A session Orca starts as a worker has no item: `worker_cost.py` (Stop,
   at most every two minutes, and SessionEnd) writes its model, effort, dollars, agent type, Orca
   task and opened PR to `.kit/costs/<session>.json`, and models.py adds a table of those. A
-  Sonnet implementer's brief ends with the checklist in `skills/lead/briefs.md`, six lines drawn
-  from the verifier FAILs of its first measured day. Check the table against it before changing it.
+  Sonnet implementer's brief points to `skills/lead/sonnet-checklist.md`, six lines drawn from the
+  verifier FAILs of its first measured day, never pasted: `items.py lint` flags a pasted
+  checklist, a cut-off line or no `SCOPE: ... | OUT:` (2.4.1). Check the table against it before changing it.
 - **The weekly stop.** The kit mod reads the account's 7-day window from Claude Code
   (`session.usage().rateLimits`, the figure the status line's `rate_limits.seven_day` shows) at
   every spawn: from 90% it refuses any new subagent but `kit:verifier`, a resume or a fork, and
@@ -584,27 +585,22 @@ kit acts on:
 ## Outcome, depth and range
 
 Kit 2.4.0 applies Felix Rieseberg's "How to be more ambitious: a tutorial for humans with
-models" (13 October 2026) to the coordination layer only: words in briefs and skills, the same
-one thread per item, the same models. The owner's cost evidence rules out the other way: agent
+models" (13 October 2026) to briefs and skills only: one thread per item, the same models. The owner's cost evidence rules out the other way: agent
 teams gave about 1.6 points at about 30 times the cost.
 
 - **Altitude.** A brief for medium- or high-value work carries `OUTCOME:`, what should be true
   after it, one level above the task, and asks the thread to list under OPEN what else blocks
   that outcome; the scope stays the task. When work comes back after a fix, or the same kind comes a third time, the
-  lead (and the Orca project lead) proposes a standing outcome ("keep the suite flake-free") as a
-  loop, naming what a thread needs to own it unattended (data access, a way to reproduce, a way to
-  verify); those items are queued only once the owner agrees. (`skills/lead/SKILL.md`, `orca/bot-skills/project-lead/SKILL.md`.)
+  lead (and the Orca project lead) proposes a standing outcome ("keep the suite flake-free"),
+  naming what a thread needs to own it unattended; it is queued only once the owner agrees.
 - **Depth.** Before writing such a brief, the lead or `kit:shape` answers the article's four
-  "deeper, not bigger" questions (what a top practitioner would add, the rawest material, the
-  field's methods and instruments, what outside the model proves it). DONE WHEN names an outside
-  judge, never the thread's own assessment. A measurable item gets its baseline and a hard target
-  with "this is solvable, keep going", inside the kit's caps (3 fix rounds, iteration and cost
-  caps, the 90% weekly stop) and never as a shortcut in a high-risk area. `kit:investigate`
+  "deeper, not bigger" questions. DONE WHEN names an outside judge, never the thread's own
+  assessment. A measurable item gets its baseline and a hard target, inside the kit's caps and
+  never as a shortcut in a high-risk area. `kit:investigate`
   treats a belief the team already holds as a hypothesis to refute from the raw data.
-- **Range.** Work is described as verbs, which name the fields it needs; the crew is the
-  specialists that exist (`kit:designer`, `kit-llm:ai-engineer`, `kit:verifier`; the Orca
-  agents `seo` and `researcher` only where installed), only where a verb calls for one. Otherwise the brief asks for a field's
-  practice ("reconcile every total against the raw rows"), never a role to play.
+- **Range.** Work is described as verbs, which name the fields it needs; a specialist the kit
+  has only where a verb calls for one, otherwise the brief asks for a field's practice, never a
+  role to play.
 
 The lines live in `skills/lead/briefs.md` "Outcome, depth and range"; `kit:shape` step 4 and the
 lead's Threads list point there. The earlier test of the depth step alone in `kit:shape`
