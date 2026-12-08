@@ -78,13 +78,16 @@ def main():
     one = CLEAN.replace(POINTER, "2. Each new function tested on edge inputs that fit the code (e.g. a second\n"
                                  "match, not only the first; empty and zero).")
     check(any("Sonnet checklist" in p for p in items.brief_problems(one)), "one pasted checklist line fails")
-    cut = CLEAN + "Also check the cache keys and the session rows, which the old code wrote into the\n"
+    cut = CLEAN + "- **A new database migration:** an upgrade test that starts from the previous schema, with rows\n" \
+                  "  in it, and runs the migration; the PR says how to roll back or roll forward if it fails in\n"
     check(any("cut off" in p for p in items.brief_problems(cut)), "a line cut off mid-sentence fails")
     wrapped = CLEAN.replace("OUTCOME: main stays green.", "OUTCOME: main stays green for every\n  branch that\n  lands.")
     check(items.brief_problems(wrapped) == [], f"wrapped prose is not cut off: {items.brief_problems(wrapped)}")
-    # sentences that end on a preposition or "is" are not cut off (verifier, round 1)
+    # sentences that end on a preposition or "is", short or long, are not cut off (verifier, rounds 1-2)
     for line in ("- Keep the public API as it is", "note which fixture it lives in",
-                 "Also check what the loader depends on"):
+                 "Also check what the loader depends on",
+                 "- Keep the public API, the CLI flags and the config file format of the exporter exactly as it is",
+                 "- Read tests/fixtures/README.md first: it says which of the ledger fixtures each test relies on"):
         natural = CLEAN.replace(f"\n{POINTER}", f"\n{line}\n{POINTER}")
         check(items.brief_problems(natural) == [], f"{line!r} is a sentence: {items.brief_problems(natural)}")
         check(items.brief_problems(CLEAN + line + "\n") == [], f"{line!r} at the end is a sentence")

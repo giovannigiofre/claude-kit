@@ -333,12 +333,12 @@ def new(root, name, brief="", source="lead", kind="ship", again=False):
 
 
 LEAD_DOCS = Path(__file__).resolve().parent.parent.parent / "skills" / "lead"
-# A line cut off by a pasted line range: a wrapped kit line (WRAP characters or more) ending on a word a
-# sentence rarely ends on, then a blank line, a new field or the end (the 8-December briefs ended
-# "...roll forward if it fails in", 93 characters). A short line ending "as it is" is a sentence.
+# A line cut off by a pasted line range: a line of the kit's lead docs, ending on a word a sentence
+# rarely ends on, then a blank line, a new field or the end of the brief (the 8-December briefs ended
+# with briefs.md's "...roll forward if it fails in"). A lead's own sentence ending "as it is" is not
+# kit text, so it passes whatever its length (review round 2: 136 of 257 lines in real briefs are 80+).
 OPEN_ENDS = {"a", "an", "the", "of", "in", "on", "at", "to", "for", "from", "by", "with", "and", "or", "if",
              "as", "that", "than", "into", "its", "their", "is", "are", "be", "when", "which"}
-WRAP = 80
 # Checklist lines in the words earlier kits had (2.4.0 pasted these), so an old paste is still seen.
 OLD_CHECKLIST = ("each new function tested on edge inputs: a second match",)
 
@@ -353,8 +353,8 @@ def brief_problems(brief):
     A project lead's briefs of 8 December 2026 pasted the Sonnet checklist by line range from
     briefs.md: each ended with a cut-off piece of the next section, kept edge inputs that did not
     fit the work, and had no SCOPE/OUT line. Checked: a line of sonnet-checklist.md found in the
-    brief (whitespace and markup ignored, so a reflowed paste counts), a line cut off
-    mid-sentence, and SCOPE with OUT."""
+    brief (whitespace and markup ignored, so a reflowed paste counts), a line of the lead docs
+    pasted cut off mid-sentence, and SCOPE with OUT."""
     text = brief or ""
     flat = _flat(text)
     problems = []
@@ -368,12 +368,18 @@ def brief_problems(brief):
     if any(key in flat for key in checklist):
         problems.append("it pastes the Sonnet checklist: put the one line that points to sonnet-checklist.md "
                         "instead (briefs.md)")
+    kit_text = ""
+    for doc in sorted(LEAD_DOCS.glob("*.md")):
+        try:
+            kit_text += "\n" + "\n".join(_flat(ln) for ln in doc.read_text(encoding="utf-8").splitlines())
+        except OSError:
+            pass
     lines = text.splitlines()
     for i, line in enumerate(lines):
         words = re.findall(r"[A-Za-z']+|\S$", line.rstrip())
         after = lines[i + 1].strip() if i + 1 < len(lines) else ""
         ends_field = not after or re.match(r"^([-*\d]|[A-Z][A-Z /]+:)", after)
-        if words and words[-1].lower() in OPEN_ENDS and ends_field and len(line.strip()) >= WRAP:
+        if words and words[-1].lower() in OPEN_ENDS and ends_field and len(_flat(line)) >= 30 and _flat(line) in kit_text:
             problems.append(f"a line is cut off mid-sentence: \"...{line.strip()[-50:]}\"")
             break
     if not re.search(r"^\W*SCOPE\b", text, re.M):
