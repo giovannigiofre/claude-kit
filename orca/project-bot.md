@@ -8,13 +8,15 @@ own PRs. A project bot is a folder in `~/.orca/bots/` whose name is an Orca proj
 ## SOUL.md stays short; procedures live in the kit's skill
 
 Orca owns `~/.orca/bots/<name>/SOUL.md` and the kit never writes it. Keep it in Orca's shape: what
-the bot is for in a few lines, `## How I work`, `## Never`, and the project's high-risk areas. How
-it runs work (workers, models and effort, PRs and `pr_wait.py`, the Sonnet checklist, verifiers,
-after a merge, workspace cleanup, overnight, lessons) lives in the skill `bot-skills/project-lead/SKILL.md`, which
-`sh orca/install.sh` copies into `~/.orca/bots/<name>/skills/project-lead/` of every project bot
-(Orca links a bot folder's skills for every agent). Edit the skill here and re-run the install,
-never the copies; `--dry-run` lists the bots it would write. The install replaces only that skill
-folder: SOUL.md, MEMORY.md, bot.json and the bot's other skills stay as they are.
+the bot is for in a few lines, `## How I work`, `## Never`, and the project's high-risk areas.
+How it runs work (workers, models and effort, PRs and `pr_wait.py`, the Sonnet checklist, verifiers,
+after a merge, workspace cleanup, overnight, lessons) lives in `bot-skills/project-lead/SKILL.md`,
+and headless Google Colab CPU/GPU/TPU operations live in `bot-skills/colab-operator/SKILL.md`.
+`sh orca/install.sh` copies every skill folder under `bot-skills/*/` into
+`~/.orca/bots/<name>/skills/<skill>/` of every project bot
+(Orca links a bot folder's skills for every agent). Edit the skills here and re-run the install,
+never the copies; `--dry-run` lists the bots it would write. The install replaces only those skill
+folders: SOUL.md, MEMORY.md, bot.json and the bot's other skills stay as they are.
 
 ## A new bot
 
