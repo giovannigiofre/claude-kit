@@ -1,28 +1,18 @@
 # Brief checklist
 
-Lines a brief gets when the work calls for them, on top of the goal, DONE WHEN, scope, ship mode
-and EXPECT. Each one is a verifier finding that cost a round before. Keep the project's specifics
-(its helper files, its tracker, its pitfalls) in its gitignored `CLAUDE.local.md` and point the
-brief at them; this list stays generic.
+Lines a brief gets when the work calls for them, on top of the goal, DONE WHEN, `SCOPE: <in> |
+OUT: <not now>` (always), ship mode and EXPECT. Every line must apply to this work: no pasted
+sections or generic lists (`items.py lint` checks). Each line below is a verifier finding that
+cost a round before. Project specifics stay in its gitignored `CLAUDE.local.md`; point at them.
 
 - **Medium- or high-value work** (not a typo, a rename or a version bump): the lines of
   "Outcome, depth and range" below.
 - **Every brief: one branch in one worktree.** A thread writes only inside its own worktree, so
   a brief never asks it to create or work a second worktree or branch (a docs fix on another
   branch, a follow-up PR): a second branch is a second thread.
-- **A Sonnet implementer (the default):** the brief ends with this checklist, and the thread
-  answers each line in its report's CHECKS. Each is a reason Opus verifiers failed Sonnet items
-  in their first review (5 of 5, 6 December):
-  1. Each requirement of the brief, quoted, beside the evidence that meets it word for word
-     ("same as production", "pinned", "into .local/", "scored like X"); a near miss is `partial`.
-  2. Each new function tested on edge inputs: a second match, not only the first; overlapping
-     ranges; an impossible date (2027-02-29); a number with a thousands separator; empty and zero.
-  3. The production path reused (its parser, refusal and error handling, step caps) rather than
-     re-implemented; where a harness must differ, the PR says how.
-  4. Failures loud: a missing binary or key exits non-zero, an errored result is not cached as
-     done, and checks that can fail run before anything is paid for.
-  5. Every number in the PR body pasted from a command run at the head commit, which it names.
-  6. A child process gets an allowlisted environment, never the caller's keys or tokens.
+- **A Sonnet implementer (the default):** one line, never the list: "answer the Sonnet checklist
+  at <absolute path of sonnet-checklist.md> in CHECKS; mark lines that do not apply n/a with a
+  word why".
 - **A new database migration:** an upgrade test that starts from the previous schema, with rows
   in it, and runs the migration; the PR says how to roll back or roll forward if it fails in
   production.

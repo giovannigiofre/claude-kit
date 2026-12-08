@@ -25,6 +25,7 @@ name of an item that is still open (exit 1, naming its status and when it was ma
 session has it); `--again` makes `<id>-2` on purpose, and an archived name gets its suffix as is. Standard library only.
 
     python3 items.py new <slug> [--brief FILE|-] [--from lead|handoff|scout] [--kind ship|scout] [--again]
+    python3 items.py lint [FILE|-]           what in a brief does not apply to its work (exit 1); `new --from lead` says it too
     python3 items.py list [--status queued|working|review|needs-you|done]
     python3 items.py log <id> <status> [note]
     python3 items.py put <id> <file>...      copy files into the item's out/ folder (their names kept)
@@ -329,6 +330,63 @@ def new(root, name, brief="", source="lead", kind="ship", again=False):
     log(root, item_id, "queued", f"from {source}")
     board_row(root, item_id, kind, name, body, source)
     return item_id
+
+
+LEAD_DOCS = Path(__file__).resolve().parent.parent.parent / "skills" / "lead"
+# A line cut off by a pasted line range: a line of the kit's lead docs, ending on a word a sentence
+# rarely ends on, then a blank line, a new field or the end of the brief (the 8-December briefs ended
+# with briefs.md's "...roll forward if it fails in"). A lead's own sentence ending "as it is" is not
+# kit text, so it passes whatever its length (review round 2: 136 of 257 lines in real briefs are 80+).
+OPEN_ENDS = {"a", "an", "the", "of", "in", "on", "at", "to", "for", "from", "by", "with", "and", "or", "if",
+             "as", "that", "than", "into", "its", "their", "is", "are", "be", "when", "which"}
+# Checklist lines in the words earlier kits had (2.4.0 pasted these), so an old paste is still seen.
+OLD_CHECKLIST = ("each new function tested on edge inputs: a second match",)
+
+
+def _flat(text):
+    return " ".join(re.sub(r"[*`]", "", text).lower().split())
+
+
+def brief_problems(brief):
+    """What in a brief does not apply to its work, one sentence each; [] when it is clean (kit 2.4.1).
+
+    A project lead's briefs of 8 December 2026 pasted the Sonnet checklist by line range from
+    briefs.md: each ended with a cut-off piece of the next section, kept edge inputs that did not
+    fit the work, and had no SCOPE/OUT line. Checked: a line of sonnet-checklist.md found in the
+    brief (whitespace and markup ignored, so a reflowed paste counts), a line of the lead docs
+    pasted cut off mid-sentence, and SCOPE with OUT."""
+    text = brief or ""
+    flat = _flat(text)
+    problems = []
+
+    try:
+        lines = (LEAD_DOCS / "sonnet-checklist.md").read_text(encoding="utf-8").splitlines()
+    except OSError:
+        lines = []
+    checklist = [_flat(re.sub(r"^\s*\d\.\s*", "", ln))[:60] for ln in lines if re.match(r"\s*\d\.\s", ln)]
+    checklist += OLD_CHECKLIST
+    if any(key in flat for key in checklist):
+        problems.append("it pastes the Sonnet checklist: put the one line that points to sonnet-checklist.md "
+                        "instead (briefs.md)")
+    kit_text = ""
+    for doc in sorted(LEAD_DOCS.glob("*.md")):
+        try:
+            kit_text += "\n" + "\n".join(_flat(ln) for ln in doc.read_text(encoding="utf-8").splitlines())
+        except OSError:
+            pass
+    lines = text.splitlines()
+    for i, line in enumerate(lines):
+        words = re.findall(r"[A-Za-z']+|\S$", line.rstrip())
+        after = lines[i + 1].strip() if i + 1 < len(lines) else ""
+        ends_field = not after or re.match(r"^([-*\d]|[A-Z][A-Z /]+:)", after)
+        if words and words[-1].lower() in OPEN_ENDS and ends_field and len(_flat(line)) >= 30 and _flat(line) in kit_text:
+            problems.append(f"a line is cut off mid-sentence: \"...{line.strip()[-50:]}\"")
+            break
+    if not re.search(r"^\W*SCOPE\b", text, re.M):
+        problems.append("it has no SCOPE line: every brief says `SCOPE: <in> | OUT: <not now>`")
+    elif not re.search(r"\bOUT\s*:", text):
+        problems.append("its SCOPE has no OUT: every brief says `SCOPE: <in> | OUT: <not now>`")
+    return problems
 
 
 def done_when(brief):
@@ -886,6 +944,15 @@ def main(argv=None):
     if not argv or argv[0] in ("-h", "--help"):
         print(__doc__.strip())
         return 0
+    if argv[0] == "lint":
+        arg = argv[1] if len(argv) > 1 else "-"
+        try:
+            problems = brief_problems(sys.stdin.read() if arg == "-" else Path(arg).read_text(encoding="utf-8"))
+        except OSError as exc:
+            print(f"items: lint cannot read {arg}: {exc.strerror}", file=sys.stderr)
+            return 2
+        print("\n".join(f"brief: {p}" for p in problems) or "brief: ok")
+        return 1 if problems else 0
     root = kitlib.project_root({"cwd": str(Path.cwd())})
     home = kitlib.main_checkout(root)
     if home and Path(home) != Path(root) and not items_dir(root).is_dir():
@@ -930,6 +997,10 @@ def main(argv=None):
                   f"a second, numbered item on purpose.", file=sys.stderr)
             return 1
         print(f"{item_id}\t{item_path(root, item_id)}")
+        if brief.strip() and source == "lead":
+            for problem in brief_problems(brief):
+                print(f"items: brief: {problem}; fix {item_path(root, item_id) / 'BRIEF.md'} before the thread "
+                      "starts", file=sys.stderr)
         return 0
     if cmd == "list":
         status = opt("--status")
