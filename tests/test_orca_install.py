@@ -19,7 +19,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 INSTALL = ROOT / "orca" / "install.sh"
-SKILL = ROOT / "orca" / "bot-skills" / "project-lead" / "SKILL.md"
+BOT_SKILLS = ROOT / "orca" / "bot-skills"
+SKILL = BOT_SKILLS / "project-lead" / "SKILL.md"
+COLAB_SKILL = BOT_SKILLS / "colab-operator" / "SKILL.md"
+EXPECTED_BOT_SKILLS = ("colab-operator", "project-lead")
 KIT = ROOT / "plugins" / "kit"
 FAILS = []
 
@@ -47,10 +50,11 @@ def setup(tmp):
         (bots / name / "SOUL.md").write_text("soul of %s\n" % name)
         (bots / name / "MEMORY.md").write_text("memory of %s\n" % name)
     (bots / "fiscometro").mkdir()  # a project's name but no bot.json: not a bot
-    old = bots / "ciaohost" / "skills" / "project-lead"
-    old.mkdir(parents=True)
-    (old / "SKILL.md").write_text("old copy\n")
-    (old / "stale.md").write_text("left over\n")
+    for name in EXPECTED_BOT_SKILLS:
+        old = bots / "ciaohost" / "skills" / name
+        old.mkdir(parents=True)
+        (old / "SKILL.md").write_text("old copy\n")
+        (old / "stale.md").write_text("left over\n")
     (bots / "ciaohost" / "skills" / "own-skill").mkdir()
     (bots / "ciaohost" / "skills" / "own-skill" / "SKILL.md").write_text("the bot's own\n")
     (bots / "studio" / "skills" / "x").mkdir(parents=True)
@@ -80,9 +84,10 @@ def test_dry_run():
         before = snapshot(tmp)
         r = run(["--dry-run"], env)
         check(r.returncode == 0, f"dry-run exits 0 ({r.stderr.strip()})")
-        targets = re.findall(r"bot skill project-lead -> (\S+)", r.stdout)
-        check(sorted(Path(x).parts[-3] for x in targets) == ["antiriciclaggio", "ciaohost"],
-              f"dry-run names only the project bots: {targets}")
+        for skill_name in EXPECTED_BOT_SKILLS:
+            targets = re.findall(rf"bot skill {re.escape(skill_name)} -> (\S+)", r.stdout)
+            check(sorted(Path(x).parts[-3] for x in targets) == ["antiriciclaggio", "ciaohost"],
+                  f"dry-run names only the project bots for {skill_name}: {targets}")
         check(snapshot(tmp) == before, "dry-run writes nothing")
 
 
@@ -94,9 +99,14 @@ def test_install():
         r = run([], env)
         check(r.returncode == 0, f"install exits 0 ({r.stderr.strip()[-300:]})")
         for n in ("ciaohost", "antiriciclaggio"):
-            dst = bots / n / "skills" / "project-lead"
-            check((dst / "SKILL.md").read_bytes() == SKILL.read_bytes(), f"{n} gets the kit's project-lead")
-            check(sorted(p.name for p in dst.iterdir()) == ["SKILL.md"], f"{n}'s skill folder holds only the kit's files")
+            for skill_name in EXPECTED_BOT_SKILLS:
+                src = BOT_SKILLS / skill_name
+                dst = bots / n / "skills" / skill_name
+                check((dst / "SKILL.md").read_bytes() == (src / "SKILL.md").read_bytes(),
+                      f"{n} gets the kit's {skill_name}")
+                want_files = sorted(p.name for p in src.iterdir())
+                check(sorted(p.name for p in dst.iterdir()) == want_files,
+                      f"{n}'s {skill_name} folder holds only the kit's files")
             check((bots / n / "SOUL.md").read_text() == f"soul of {n}\n", f"{n} SOUL.md untouched")
             check((bots / n / "MEMORY.md").read_text() == f"memory of {n}\n", f"{n} MEMORY.md untouched")
             check((bots / n / "bot.json").read_text() == '{"name": "%s"}\n' % n, f"{n} bot.json untouched")
@@ -108,6 +118,54 @@ def test_install():
         again = snapshot(bots)
         r2 = run([], env)
         check(r2.returncode == 0 and snapshot(bots) == again, "a second install changes nothing")
+
+
+def test_colab_operator_skill():
+    text = COLAB_SKILL.read_text(encoding="utf-8")
+    m = re.match(r"^---\n(.*?)\n---\n", text, re.S)
+    check(m is not None, "colab-operator has YAML frontmatter")
+    fields = {}
+    if m:
+        for line in m.group(1).splitlines():
+            if re.match(r"^[A-Za-z][\w-]*:", line):
+                k, _, v = line.partition(":")
+                fields[k.strip()] = v.strip()
+    desc = fields.get("description", "")
+    check(fields.get("name") == "colab-operator", "colab-operator frontmatter name matches folder")
+    check(0 < len(desc) <= 1024, f"colab-operator description fits listing ({len(desc)} chars)")
+    check(desc[:1] in "\"'" or (": " not in desc and " #" not in desc),
+          "colab-operator description parses as a plain YAML scalar")
+    check(text.count("\n") <= 150, f"colab-operator SKILL.md stays short ({text.count(chr(10))} lines)")
+    body_no_code = re.sub(r"```.*?```", "", text, flags=re.S)
+    check(not re.search(r"\b(MUST|NEVER|CRITICAL|IMPORTANT|ALWAYS)\b", body_no_code),
+          "colab-operator uses calm language (no shouted rules)")
+    check(not re.search(r"/(?:Users|home)/([A-Za-z0-9._-]+)/", text),
+          "colab-operator has no personal absolute paths")
+    check("@" not in text, "colab-operator has no hardcoded email addresses")
+    check(not re.search(r"[\u200b\u200c\u200d\u2060\ufeff\u202a-\u202e\u2066-\u2069]", text),
+          "colab-operator has no hidden Unicode characters")
+    for token in (
+        "uv tool install google-colab-cli",
+        "--auth=adc",
+        "--disable-quota-project",
+        "openid",
+        "https://www.googleapis.com/auth/cloud-platform",
+        "https://www.googleapis.com/auth/userinfo.email",
+        "https://www.googleapis.com/auth/colaboratory",
+        "colab --auth=adc whoami",
+        "colab --auth=adc usage",
+        "colab --auth=adc run",
+        "--config",
+        "colab --auth=adc stop",
+        "colab --auth=adc restart-kernel",
+        "summary.ipynb",
+        "colab auth",
+        "colab drivemount",
+        "colab repl",
+    ):
+        check(token in text, f"colab-operator documents {token}")
+    check(not list((ROOT / "plugins").rglob("colab-operator")),
+          "colab-operator lives only under orca/, not plugins/")
 
 
 def test_skill_paths_resolve():
@@ -132,5 +190,6 @@ if __name__ == "__main__":
     test_dry_run()
     test_install()
     test_skill_paths_resolve()
+    test_colab_operator_skill()
     print(f"\n{'FAILED: ' + str(len(FAILS)) if FAILS else 'all passed'}")
     sys.exit(1 if FAILS else 0)

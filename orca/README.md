@@ -5,7 +5,7 @@ hooks, so here the kit is already the orchestrator: nothing in `plugins/` change
 
 | On Omnigent | On Orca |
 |---|---|
-| `lead` | `kit:lead`, in any chat in a kit project's main workspace; in a project with its own Orca bot, the bot, with `"lead": {"coordinator": "orca"}` in its kit.json (Orca mode: no kit:lead, board or kit notifications in Orca; its procedures are the skill in `bot-skills/project-lead/`, which `install.sh` copies into each project bot; [project-bot.md](project-bot.md)) |
+| `lead` | `kit:lead`, in any chat in a kit project's main workspace; in a project with its own Orca bot, the bot, with `"lead": {"coordinator": "orca"}` in its kit.json (Orca mode: no kit:lead, board or kit notifications in Orca; its shared bot skills in `bot-skills/` — `project-lead` and `colab-operator` — are copied into each project bot by `install.sh`; [project-bot.md](project-bot.md)) |
 | `engineer`, `reviewer` | `kit:implementer`, `kit:verifier` |
 | `designer` | `kit:designer` (in the kit plugin; `install.sh` removes the old copy in `~/.claude/agents/`) |
 | `researcher`, `seo`, `seo-growth` | the agent files in `agents/`, in `~/.claude/agents/`; seo-growth's scripts in `seo-growth/` |
