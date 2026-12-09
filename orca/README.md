@@ -42,5 +42,42 @@ Phone: Orca Mobile on the tailnet; `orca pair --mobile --address <this Mac's Tai
 the QR. No Relay, nothing public. The Mac must be awake.
 
 Also: a weekly scout per project (`routines/scout.md`, one project a day, `scripts/scout_precheck.sh`
-skips it when five cards wait or nothing was committed that week) and a lesson review on the 1st and
-15th (`routines/learn.md`, ledger only).
+skips it when five cards wait or nothing was committed that week), a living-doc drift audit
+(`routines/drift-audit.md`, gated at 0 tokens by `scripts/drift_precheck.py`), and a lesson review
+on the 1st and 15th (`routines/learn.md`, ledger only).
+
+## Spec-first workflow scripts and role profiles
+
+`install.sh` copies `orca/profiles.json` to `~/.local/share/claude-kit/profiles.json` and every
+`orca/scripts/*.py` to `~/.local/share/claude-kit/bin/`:
+
+- `profiles.py` + `profiles.json`: resolves `--agent`, `--model`, `--effort` for the 5 role slots
+  (`coder_default`, `coder_heavy`, `goldfish_critic`, `goldfish_lead`, `verifier`) across 3 presets
+  (`claude-default`, `neon-verifier`, `all-gemini`) plus per-repo overrides in `kit.json` (`orca.profile`,
+  `orca.models`). Antigravity slots always use Gemini 4 Neon (`gemini-4-neon-medium`); configuring
+  third-party `claude-*` or `gpt-*` models on `antigravity`/`agy` is rejected loudly.
+- `spec_gate.py`: zero-token pre-code spec gate (reuses `items.py brief_problems()`, grounds repo
+  paths and `origin/<branch>` refs, classifies Traffic-Light tier `GREEN`/`YELLOW`/`RED`).
+- `pitfalls.py`: zero-token progressive-disclosure matcher (`match`, searching both `MEMORY.md` and
+  `MEMORY-archive.md`), bucketed auditor (`audit`), and lossless `compact` to archive older
+  `kit-verifier/MEMORY.md` entries into `MEMORY-archive.md`.
+- `worker_settings.py`: `apply` writes lean `.claude/settings.local.json` (disabling unused
+  `claude.ai` connectors and non-core plugins while keeping `kit@claude-kit`, honoring `kit.json`
+  `keep_connectors`/`keep_plugins`, and adding `.claude/settings.local.json` to `info/exclude`) for
+  worker worktrees only; `bot-autocompact` sets `autoCompactWindow: 150000` and `promptCacheTtl: "1h"`
+  on Orca bots without touching their connectors or plugins.
+- `worker_launch.py`: single-command worker launcher that resolves `profiles.py`, applies
+  `worker_settings.py apply` before Turn 1, always passes explicit `--model`, normalizes `agy` ->
+  `antigravity`, and omits `--effort` for Antigravity.
+- `claude_under_90_precheck.sh`: zero-token automation precheck using `night.py usage` (exits `0`
+  iff numeric usage is `< 90`, `1` when `>= 90` or empty/unreadable).
+- `goldfish.py`: stateless read-only spec reviewer (`0/1/2` lenses by tier) with allowlisted child
+  environment, fallback handling, and `--dry-run`.
+- `pre_verify_gate.py`: zero-token pre-verifier rail (clean tree, PR head/state/mergeable, recorded
+  `gate.py status verify`, `SCOPE`/`OUT` diff boundaries, test reward-hacking markers).
+- `handoff.py`: advisory-only cost `telemetry` (always exits `0`; never stops workers over virtual
+  dollar or tool-count budgets) and `pack` for real stuck loops (`--repeats 2`) or 90% weekly limits.
+- `drift_precheck.py`: zero-token precheck for `routines/drift-audit.md` (dead spec->code paths,
+  broken links, code without spec updates, stale specs).
+- `record_outcome.py`: appends worker verdicts (`pass`, `fail`, `cannot_verify`) to
+  `~/.local/share/claude-kit/orca-outcomes.jsonl` and optionally logs repeated defects via `lessons.py`.

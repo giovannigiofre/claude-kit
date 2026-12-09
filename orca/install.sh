@@ -28,13 +28,27 @@ install_bot_skills() {
     done
   done
 }
+install_bot_autocompact() {
+  for b in "$HOME"/.orca/bots/*/; do
+    [ -f "$b/bot.json" ] || continue
+    bd=${b%/}
+    if [ -n "$DRY" ]; then echo "bot autocompact -> $bd/.claude/settings.local.json"; continue; fi
+    python3 "$D/bin/worker_settings.py" bot-autocompact "$bd" >/dev/null
+  done
+}
 [ -n "$DRY" ] && { echo "agents -> ~/.claude/agents; studio -> $S/.claude/skills, $S/CLAUDE.md, $S/repos.md; state -> $D"
-  install_bot_skills; exit 0; }
+  echo "profiles.json -> $D/profiles.json"
+  for s in "$HERE"/scripts/*.sh "$HERE"/scripts/*.py; do [ -f "$s" ] && echo "script $(basename "$s") -> $D/bin/$(basename "$s")"; done
+  install_bot_skills
+  install_bot_autocompact
+  exit 0; }
 mkdir -p "$HOME/.claude/agents" "$D/bin" "$S/.claude/skills"
 cp "$HERE"/agents/*.md "$HOME/.claude/agents/"
 # The designer moved into the kit plugin as kit:designer: remove the old copy this script put there.
 A="$HOME/.claude/agents/designer.md"; [ -f "$A" ] && grep -q "dispatched for one page" "$A" && rm "$A"
 cp "$HERE"/scripts/*.sh "$D/bin/" && chmod +x "$D"/bin/*.sh
+cp "$HERE"/scripts/*.py "$D/bin/" && chmod +x "$D"/bin/*.py
+cp "$HERE/profiles.json" "$D/profiles.json"
 cp -R "$HERE"/studio/skills/. "$S/.claude/skills/"; cp "$HERE/studio/CLAUDE.md" "$S/CLAUDE.md"
 # Each Orca project's GitHub slug, for Studio's `gh -R` (Studio guesses wrong owners otherwise).
 { echo "# Projects and their GitHub repos (written by orca/install.sh; re-run it after adding one)"; echo
@@ -46,6 +60,7 @@ cp -R "$HERE"/studio/skills/. "$S/.claude/skills/"; cp "$HERE/studio/CLAUDE.md" 
 if [ -e "$D/main/.git" ]; then git -C "$D/main" fetch -q origin 2>/dev/null && git -C "$D/main" checkout -q --detach origin/main 2>/dev/null || echo "could not bring $D/main to origin/main"
 else git -C "$KIT" worktree add -q --detach "$D/main" origin/main; fi
 install_bot_skills
+install_bot_autocompact
 # First install only: state from Omnigent. Never overwrites what is already here.
 if [ -d "$HOME/.omnigent/seo-growth" ] && [ ! -d "$D/seo-growth" ]; then cp -Rp "$HOME/.omnigent/seo-growth" "$D/seo-growth"; fi
 # Lessons live in the kit's ledger (~/.claude/kit-lessons); the old notes folder is folded by `lessons.py migrate`.

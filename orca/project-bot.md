@@ -9,11 +9,16 @@ own PRs. A project bot is a folder in `~/.orca/bots/` whose name is an Orca proj
 
 Orca owns `~/.orca/bots/<name>/SOUL.md` and the kit never writes it. Keep it in Orca's shape: what
 the bot is for in a few lines, `## How I work`, `## Never`, and the project's high-risk areas.
-How it runs work (workers, models and effort, PRs and `pr_wait.py`, the Sonnet checklist, verifiers,
-after a merge, workspace cleanup, overnight, lessons) lives in `bot-skills/project-lead/SKILL.md`,
+How it runs work (spec-first `.kit/specs/<item>.md`, `pitfalls.py` `match`/`compact`, `spec_gate.py`,
+`goldfish.py`, model-agnostic role profiles via `profiles.py` where Antigravity always runs Gemini 4 Neon,
+`worker_launch.py` + `worker_settings.py`, `pre_verify_gate.py`, `handoff.py` without virtual-budget caps,
+`record_outcome.py`, `claude_under_90_precheck.sh`, PRs and `pr_wait.py`, the Worker Verification Checklist,
+verifiers, after a merge, workspace cleanup, overnight, lessons) lives in `bot-skills/project-lead/SKILL.md`,
 and headless Google Colab CPU/GPU/TPU operations live in `bot-skills/colab-operator/SKILL.md`.
-`sh orca/install.sh` copies every skill folder under `bot-skills/*/` into
-`~/.orca/bots/<name>/skills/<skill>/` of every project bot
+`sh orca/install.sh` copies `profiles.json`, `scripts/*.sh`, `scripts/*.py` into
+`~/.local/share/claude-kit/`, sets `autoCompactWindow: 150000` + `promptCacheTtl: "1h"` on every bot
+via `worker_settings.py bot-autocompact` (leaving bots on Opus with connectors/plugins intact), and
+copies every skill folder under `bot-skills/*/` into `~/.orca/bots/<name>/skills/<skill>/` of every project bot
 (Orca links a bot folder's skills for every agent). Edit the skills here and re-run the install,
 never the copies; `--dry-run` lists the bots it would write. The install replaces only those skill
 folders: SOUL.md, MEMORY.md, bot.json and the bot's other skills stay as they are.

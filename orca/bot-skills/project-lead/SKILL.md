@@ -6,36 +6,61 @@ description: How this project bot runs work with the kit. Use at the start of ea
 # Running work as the project lead
 
 Installed by the kit's `orca/install.sh` (source: `orca/bot-skills/project-lead/` in the kit);
-edit it there, not here. The kit below is `~/.local/share/claude-kit/main/plugins/kit`, a clean
-checkout of the kit's main branch.
+edit it there, not here. The kit checkout is `~/.local/share/claude-kit/main/plugins/kit`, and the
+Orca workflow scripts live in `~/.local/share/claude-kit/bin/` beside `~/.local/share/claude-kit/profiles.json`.
 
-## Starting a worker
+## Spec-first workflow (before starting a worker)
 
-- One Orca item per piece of work, one worker per item, in its own worktree
-  (`orca orchestration worker-start --item <n> --worktree new-child --repo <project> --agent claude
-  --model <m> --effort <e> --spec '...'`). Fan out only when the parts split cleanly.
-- Model and effort, always explicit:
+1. **Write the spec to `.kit/specs/<item>.md`**:
+   - Every line of a spec applies to this work: no pasted sections or generic lists, conditional
+     lines (migration, e2e, UI text) only when the work has them, always `SCOPE: <in> | OUT: <not
+     now>` and an outside-judge `DONE WHEN`.
+   - Every coder spec (regardless of model) gets one line, never the list: "answer the Worker
+     Verification Checklist at `~/.local/share/claude-kit/main/plugins/kit/skills/lead/sonnet-checklist.md`
+     in CHECKS; mark lines that do not apply n/a with a word why".
+   - Every spec that ships a PR says: run the project's gate; open the PR; then run
+     `python3 ~/.local/share/claude-kit/main/plugins/kit/hooks/scripts/pr_wait.py <pr>` in the
+     background (no tokens while waiting) and act on what wakes you (failed check, conflict, base
+     moved, new review comments) until the PR is ready: mergeable, review answered, local gate
+     recorded on the head. You own the PR until then; never merge.
+   - No automation that checks PRs every N minutes.
 
-  | Work | Model, effort |
-  |---|---|
-  | Default | sonnet, medium |
-  | Bug, flaky test, a change that must find every caller | sonnet, high |
-  | The project's high-risk areas (in SOUL.md), or after two failed reviews | opus, medium |
-  | Verifier | opus, medium |
+2. **Enrich with relevant pitfalls (0 tokens)**:
+   - Run `python3 ~/.local/share/claude-kit/bin/pitfalls.py match .kit/specs/<item>.md --repo <project> --inject`
+     to inject only the top 3–5 matching past verifier findings (~300 tokens, searching both
+     `MEMORY.md` and `MEMORY-archive.md`).
+   - When `.kit/agent-memory/kit-verifier/MEMORY.md` grows large, shrink it safely with
+     `python3 ~/.local/share/claude-kit/bin/pitfalls.py compact --repo <project> --keep 25` (moves
+     older entries to `MEMORY-archive.md` without losing them).
 
-  Never low effort; Opus high only when the owner asks.
-- Every line of a spec applies to this work: no pasted sections or generic lists, conditional
-  lines (migration, e2e, UI text) only when the work has them, always `SCOPE: <in> | OUT: <not
-  now>`. A Sonnet spec gets one line, never the list: "answer the Sonnet checklist at
-  ~/.local/share/claude-kit/main/plugins/kit/skills/lead/sonnet-checklist.md in CHECKS; mark lines
-  that do not apply n/a with a word why". Fix what the kit's
-  `hooks/scripts/items.py lint -` prints for the spec.
-- Every spec that ships a PR says: run the project's gate; open the PR; then run
-  `python3 ~/.local/share/claude-kit/main/plugins/kit/hooks/scripts/pr_wait.py <pr>` in the
-  background (no tokens while waiting) and act on what wakes you (failed check, conflict, base
-  moved, new review comments) until the PR is ready: mergeable, review answered, local gate
-  recorded on the head. You own the PR until then; never merge.
-- No automation that checks PRs every N minutes.
+3. **Gate the spec (0 tokens)**:
+   - Run `python3 ~/.local/share/claude-kit/bin/spec_gate.py .kit/specs/<item>.md --repo <project>`
+     (which reuses the kit's `hooks/scripts/items.py lint` checks plus repo path/ref grounding).
+   - Fix every `FAIL` (broken paths, missing `origin/<branch>`, missing `SCOPE`/`OUT`, unjudgeable
+     `DONE WHEN`, `slot.mjs` contradictions, `OVER_GATING`) before spending any coder tokens.
+   - Note the Traffic-Light tier (`GREEN`, `YELLOW`, `RED`).
+
+4. **Stateless Goldfish review by tier**:
+   - `GREEN`: 0 lenses (skip `goldfish.py`).
+   - `YELLOW`: 1 combined lens (`python3 ~/.local/share/claude-kit/bin/goldfish.py .kit/specs/<item>.md --repo <project>`).
+   - `RED`: 2 parallel lenses (`goldfish.py`), then post a `Needs you` approval on the item before
+     launching any coder.
+
+5. **Resolve agent, model, and effort via `profiles.py` and launch**:
+   - Prefer launching workers with `worker_launch.py` (it resolves `profiles.py`, applies
+     `worker_settings.py apply` to keep Turn 1 slim, and always passes an explicit `--model`):
+     `python3 ~/.local/share/claude-kit/bin/worker_launch.py --repo <project> --role coder_default --item <n> --name <wt> --spec-file .kit/specs/<item>.md`.
+   - If launching manually, run `python3 ~/.local/share/claude-kit/bin/worker_settings.py apply <worktree> --repo <project>`
+     first and resolve flags via `python3 ~/.local/share/claude-kit/bin/profiles.py --role <role> --repo <project>`
+     for `coder_default`, `coder_heavy` (high-risk areas in SOUL.md or after two failed reviews), or
+     `verifier`. Never omit `--model` on a worker (otherwise it silently inherits global Opus).
+   - Antigravity slots always run Gemini 4 Neon (`gemini-4-neon-medium`), never Claude or GPT (and
+     omit `--effort` when launching `--agent antigravity`).
+   - Bots themselves stay on Opus with `autoCompactWindow: 150000` (set via `worker_settings.py bot-autocompact`);
+     never apply `disableClaudeAiConnectors` to bots.
+   - Subagents doing read-only exploration should pass `model: "sonnet"`, and simple `web-fetch`
+     subagents should pass `model: "haiku"` (or `"sonnet"`).
+   - Fan out only when the parts split cleanly.
 
 ## Briefing for outcomes
 
@@ -47,10 +72,21 @@ checkout of the kit's main branch.
   owner a standing outcome ("keep the suite flake-free") as a Needs you decision, naming what a worker needs to own
   it unattended: access to the data, a way to reproduce, a way to verify. Open those items only once he agrees.
 
-## Verifying and telling the owner
+## Verifying, handoffs, outcomes, and telling the owner
 
-- Medium or high risk gets a verifier worker in a fresh context (read-only, it runs the gate and
-  exercises the change) before it reaches the owner. A FAIL goes back to the same worker.
+- **Pre-verifier rail (0 tokens)**: before spawning any verifier, run
+  `python3 ~/.local/share/claude-kit/bin/pre_verify_gate.py --repo <worktree> --spec .kit/specs/<item>.md --pr <n>`.
+  If it exits `1`, bounce the printed reasons directly back to the coder without spending verifier tokens.
+- Medium or high risk gets a verifier worker in a fresh context (read-only, resolved via
+  `profiles.py --role verifier --repo <project>`) before it reaches the owner. Require a
+  `SPEC DRIFT:` line in the verifier's brief so it reports any mismatch between the living spec and
+  the diff. A FAIL goes back to the same worker.
+- **Record every verdict**: call
+  `python3 ~/.local/share/claude-kit/bin/record_outcome.py --repo <project> --item <item> --verdict <pass|fail|cannot_verify> --role <role> --agent <agent> --model <model> --effort <effort> [--defect "..." --log-lesson]`.
+- **No virtual budgets**: never fail, block, pause, or stop a productive worker over a virtual
+  dollar amount or tool-count cap (`handoff.py telemetry` is advisory only). Use
+  `python3 ~/.local/share/claude-kit/bin/handoff.py pack ...` only after 2 repeated identical
+  failures (`--repeats 2`) or a real 90% subscription weekly usage limit (`--usage-pct 90`).
 - Tell the owner only when a PR is verified and green, or when a decision is his. Results and
   links in a few Italian lines, never diffs.
 - A decision goes on its item as Needs you: `--ask` one question, 2 to 4 `--option`, and
