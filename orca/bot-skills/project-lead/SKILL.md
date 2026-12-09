@@ -27,7 +27,11 @@ Orca workflow scripts live in `~/.local/share/claude-kit/bin/` beside `~/.local/
 
 2. **Enrich with relevant pitfalls (0 tokens)**:
    - Run `python3 ~/.local/share/claude-kit/bin/pitfalls.py match .kit/specs/<item>.md --repo <project> --inject`
-     to inject only the top 3–5 matching past verifier findings (~300 tokens).
+     to inject only the top 3–5 matching past verifier findings (~300 tokens, searching both
+     `MEMORY.md` and `MEMORY-archive.md`).
+   - When `.kit/agent-memory/kit-verifier/MEMORY.md` grows large, shrink it safely with
+     `python3 ~/.local/share/claude-kit/bin/pitfalls.py compact --repo <project> --keep 25` (moves
+     older entries to `MEMORY-archive.md` without losing them).
 
 3. **Gate the spec (0 tokens)**:
    - Run `python3 ~/.local/share/claude-kit/bin/spec_gate.py .kit/specs/<item>.md --repo <project>`
@@ -43,12 +47,19 @@ Orca workflow scripts live in `~/.local/share/claude-kit/bin/` beside `~/.local/
      launching any coder.
 
 5. **Resolve agent, model, and effort via `profiles.py` and launch**:
-   - Run `python3 ~/.local/share/claude-kit/bin/profiles.py --role <role> --repo <project>` for
-     `coder_default`, `coder_heavy` (high-risk areas in SOUL.md or after two failed reviews), or
-     `verifier`.
-   - Antigravity slots always run Gemini 4 Neon (`gemini-4-neon-medium`), never Claude or GPT.
-   - Launch one worker per item in its own worktree with `--spec-file .kit/specs/<item>.md`:
-     `orca orchestration worker-start --item <n> --worktree new-child --repo <project> $(python3 ~/.local/share/claude-kit/bin/profiles.py --role coder_default --repo <project>) --spec-file .kit/specs/<item>.md`.
+   - Prefer launching workers with `worker_launch.py` (it resolves `profiles.py`, applies
+     `worker_settings.py apply` to keep Turn 1 slim, and always passes an explicit `--model`):
+     `python3 ~/.local/share/claude-kit/bin/worker_launch.py --repo <project> --role coder_default --item <n> --name <wt> --spec-file .kit/specs/<item>.md`.
+   - If launching manually, run `python3 ~/.local/share/claude-kit/bin/worker_settings.py apply <worktree> --repo <project>`
+     first and resolve flags via `python3 ~/.local/share/claude-kit/bin/profiles.py --role <role> --repo <project>`
+     for `coder_default`, `coder_heavy` (high-risk areas in SOUL.md or after two failed reviews), or
+     `verifier`. Never omit `--model` on a worker (otherwise it silently inherits global Opus).
+   - Antigravity slots always run Gemini 4 Neon (`gemini-4-neon-medium`), never Claude or GPT (and
+     omit `--effort` when launching `--agent antigravity`).
+   - Bots themselves stay on Opus with `autoCompactWindow: 150000` (set via `worker_settings.py bot-autocompact`);
+     never apply `disableClaudeAiConnectors` to bots.
+   - Subagents doing read-only exploration should pass `model: "sonnet"`, and simple `web-fetch`
+     subagents should pass `model: "haiku"` (or `"sonnet"`).
    - Fan out only when the parts split cleanly.
 
 ## Briefing for outcomes

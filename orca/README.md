@@ -58,8 +58,19 @@ on the 1st and 15th (`routines/learn.md`, ledger only).
   third-party `claude-*` or `gpt-*` models on `antigravity`/`agy` is rejected loudly.
 - `spec_gate.py`: zero-token pre-code spec gate (reuses `items.py brief_problems()`, grounds repo
   paths and `origin/<branch>` refs, classifies Traffic-Light tier `GREEN`/`YELLOW`/`RED`).
-- `pitfalls.py`: zero-token progressive-disclosure matcher (`match`) and bucketed auditor (`audit`)
-  over `.kit/agent-memory/kit-verifier/MEMORY.md` and active kit lessons.
+- `pitfalls.py`: zero-token progressive-disclosure matcher (`match`, searching both `MEMORY.md` and
+  `MEMORY-archive.md`), bucketed auditor (`audit`), and lossless `compact` to archive older
+  `kit-verifier/MEMORY.md` entries into `MEMORY-archive.md`.
+- `worker_settings.py`: `apply` writes lean `.claude/settings.local.json` (disabling unused
+  `claude.ai` connectors and non-core plugins while keeping `kit@claude-kit`, honoring `kit.json`
+  `keep_connectors`/`keep_plugins`, and adding `.claude/settings.local.json` to `info/exclude`) for
+  worker worktrees only; `bot-autocompact` sets `autoCompactWindow: 150000` and `promptCacheTtl: "1h"`
+  on Orca bots without touching their connectors or plugins.
+- `worker_launch.py`: single-command worker launcher that resolves `profiles.py`, applies
+  `worker_settings.py apply` before Turn 1, always passes explicit `--model`, normalizes `agy` ->
+  `antigravity`, and omits `--effort` for Antigravity.
+- `claude_under_90_precheck.sh`: zero-token automation precheck using `night.py usage` (exits `0`
+  iff numeric usage is `< 90`, `1` when `>= 90` or empty/unreadable).
 - `goldfish.py`: stateless read-only spec reviewer (`0/1/2` lenses by tier) with allowlisted child
   environment, fallback handling, and `--dry-run`.
 - `pre_verify_gate.py`: zero-token pre-verifier rail (clean tree, PR head/state/mergeable, recorded

@@ -34,6 +34,8 @@ import pre_verify_gate  # noqa: E402
 import profiles  # noqa: E402
 import record_outcome  # noqa: E402
 import spec_gate  # noqa: E402
+import worker_launch  # noqa: E402
+import worker_settings  # noqa: E402
 
 FAILS = []
 
@@ -468,6 +470,160 @@ def test_record_outcome():
         check(bad.returncode != 0, "record_outcome rejects invalid verdict")
 
 
+def test_worker_settings():
+    with tempfile.TemporaryDirectory() as t:
+        tmp = Path(t).resolve()
+        wt = init_repo(tmp / "wt")
+        existing = wt / ".claude" / "settings.local.json"
+        existing.parent.mkdir(parents=True)
+        existing.write_text(json.dumps({
+            "permissions": {"allow": ["Read"]},
+            "enabledPlugins": {"kit@claude-kit": True},
+        }), encoding="utf-8")
+
+        iso_git_env = {"GIT_CONFIG_GLOBAL": "/dev/null", "XDG_CONFIG_HOME": str(tmp / "xdg"), "HOME": str(tmp / "fakehome")}
+        r = run_cli("worker_settings.py", "apply", str(wt), "--json", env=iso_git_env)
+        check(r.returncode == 0, f"worker_settings apply exits 0 ({r.stderr.strip()})")
+        res = json.loads(r.stdout)
+        st = json.loads(existing.read_text(encoding="utf-8"))
+        check(st.get("disableClaudeAiConnectors") is True, "apply sets disableClaudeAiConnectors: true")
+        check(st.get("permissions") == {"allow": ["Read"]}, "apply preserves existing permissions")
+        ep = st.get("enabledPlugins", {})
+        check(ep.get("kit@claude-kit") is True, "apply preserves kit@claude-kit")
+        for p in worker_settings.DEFAULT_DISABLED_PLUGINS:
+            check(ep.get(p) is False, f"apply disables {p}")
+        check(res["exclude"]["action"] == "appended", f"apply appends info/exclude ({res['exclude']})")
+        excl_text = Path(res["exclude"]["exclude_path"]).read_text(encoding="utf-8")
+        check(".claude/settings.local.json" in excl_text, "info/exclude contains .claude/settings.local.json")
+        # git status remains clean because .claude/settings.local.json is excluded
+        check(git(wt, "status", "--porcelain") == "", "git status stays clean after worker_settings apply")
+
+        # kit.json opt-ins: keep_connectors + keep_plugins
+        wt2 = init_repo(tmp / "wt2")
+        (wt2 / ".claude").mkdir()
+        (wt2 / ".claude" / "kit.json").write_text(json.dumps({
+            "orca": {"keep_connectors": True, "keep_plugins": ["kit-llm@claude-kit"]}
+        }), encoding="utf-8")
+        r2 = run_cli("worker_settings.py", "apply", str(wt2), "--json")
+        check(r2.returncode == 0, "worker_settings apply honors kit.json overrides")
+        st2 = json.loads((wt2 / ".claude" / "settings.local.json").read_text(encoding="utf-8"))
+        check("disableClaudeAiConnectors" not in st2, "keep_connectors omits disableClaudeAiConnectors")
+        check("kit-llm@claude-kit" not in st2.get("enabledPlugins", {}), "keep_plugins leaves kit-llm enabled")
+        check(st2["enabledPlugins"].get("kit-web-ops@claude-kit") is False, "other unused plugins still disabled")
+
+        # bot-autocompact preserves existing keys and NEVER adds connectors/plugins restrictions
+        bot = tmp / "bot"
+        (bot / ".claude").mkdir(parents=True)
+        (bot / ".claude" / "settings.local.json").write_text(json.dumps({"existingKey": 1}), encoding="utf-8")
+        rb = run_cli("worker_settings.py", "bot-autocompact", str(bot), "--json")
+        check(rb.returncode == 0, "worker_settings bot-autocompact exits 0")
+        bst = json.loads((bot / ".claude" / "settings.local.json").read_text(encoding="utf-8"))
+        check(bst.get("autoCompactWindow") == 150000 and bst.get("promptCacheTtl") == "1h" and bst.get("existingKey") == 1,
+              "bot-autocompact merges autoCompactWindow + promptCacheTtl preserving existing keys")
+        check("disableClaudeAiConnectors" not in bst and "enabledPlugins" not in bst,
+              "bot-autocompact NEVER adds disableClaudeAiConnectors or enabledPlugins")
+
+
+def test_worker_launch():
+    with tempfile.TemporaryDirectory() as t:
+        tmp = Path(t).resolve()
+        repo = init_repo(tmp / "repo")
+        spec = tmp / "spec.md"
+        spec.write_text("GOAL: x\nSCOPE: `src/app.py` | OUT: docs\nDONE WHEN: exit 0.\n", encoding="utf-8")
+
+        # coder_default under claude-default -> explicit --model sonnet --effort medium
+        r1 = run_cli("worker_launch.py", "--repo", str(repo), "--role", "coder_default", "--item", "10",
+                     "--name", "feat-x", "--spec-file", str(spec), "--dry-run", "--json")
+        check(r1.returncode == 0, f"worker_launch dry-run coder_default exits 0 ({r1.stderr.strip()})")
+        j1 = json.loads(r1.stdout)
+        start1 = j1["commands"][-1]
+        check("--agent" in start1 and "claude" in start1 and "--model" in start1 and "sonnet" in start1 and "--effort" in start1,
+              f"coder_default passes explicit --agent claude --model sonnet --effort medium ({start1})")
+        check(any("worker_settings.py" in " ".join(c) for c in j1["commands"]),
+              "worker_launch runs worker_settings.py apply before worker-start")
+
+        # verifier under neon-verifier -> antigravity + gemini-4-neon-medium + OMITS --effort
+        r2 = run_cli("worker_launch.py", "--repo", str(repo), "--role", "verifier", "--profile", "neon-verifier",
+                     "--item", "10", "--worktree", f"path:{repo}", "--spec-file", str(spec), "--dry-run", "--json")
+        check(r2.returncode == 0, "worker_launch dry-run neon-verifier exits 0")
+        j2 = json.loads(r2.stdout)
+        start2 = j2["commands"][-1]
+        check(j2["agent"] == "antigravity" and j2["model"] == "gemini-4-neon-medium" and j2["effort"] is None,
+              "neon-verifier resolves to antigravity/gemini-4-neon-medium with effort None")
+        check("--agent" in start2 and "antigravity" in start2 and "--model" in start2 and "gemini-4-neon-medium" in start2
+              and "--effort" not in start2,
+              f"antigravity worker-start omits --effort ({start2})")
+
+        # Normalizes agy -> antigravity and omits --effort
+        cmd_agy = worker_launch.build_worker_start_cmd("7", "path:/tmp/wt",
+                                                       {"agent": "agy", "model": "gemini-4-neon-medium", "effort": "medium"},
+                                                       str(spec))
+        check("antigravity" in cmd_agy and "agy" not in cmd_agy and "--effort" not in cmd_agy,
+              "worker_launch normalizes agy -> antigravity and omits --effort")
+
+
+def test_pitfalls_compact():
+    with tempfile.TemporaryDirectory() as t:
+        tmp = Path(t).resolve()
+        repo = init_repo(tmp / "repo")
+        mem = repo / ".kit" / "agent-memory" / "kit-verifier" / "MEMORY.md"
+        mem.parent.mkdir(parents=True)
+        mem.write_text(
+            "# Verifier memory\n\n"
+            "Intro line kept forever.\n\n"
+            "- invoice_tax.py: old archived tax rounding pitfall\n"
+            "  wrapped second line.\n"
+            "- entry_two.py: second older entry.\n"
+            "- entry_three.py: third recent entry.\n"
+            "- entry_four.py: fourth recent entry.\n",
+            encoding="utf-8",
+        )
+        r = run_cli("pitfalls.py", "compact", "--repo", str(repo), "--keep", "2", "--json")
+        check(r.returncode == 0, f"pitfalls compact exits 0 ({r.stderr.strip()})")
+        cj = json.loads(r.stdout)
+        arch = mem.with_name("MEMORY-archive.md")
+        check(cj["moved"] == 2 and cj["kept"] == 2 and arch.is_file(),
+              f"pitfalls compact moves 2 older entries to MEMORY-archive.md ({cj})")
+        mem_body = mem.read_text(encoding="utf-8")
+        arch_body = arch.read_text(encoding="utf-8")
+        check("Intro line kept forever." in mem_body and "entry_three.py" in mem_body and "entry_four.py" in mem_body
+              and "invoice_tax.py" not in mem_body,
+              "MEMORY.md keeps header and latest 2 entries")
+        check("invoice_tax.py" in arch_body and "wrapped second line." in arch_body and "entry_two.py" in arch_body,
+              "MEMORY-archive.md preserves older entries losslessly")
+
+        # Idempotent second run
+        r2 = run_cli("pitfalls.py", "compact", "--repo", str(repo), "--keep", "2", "--json")
+        cj2 = json.loads(r2.stdout)
+        check(r2.returncode == 0 and cj2["moved"] == 0, "pitfalls compact is idempotent on second run")
+
+        # match still finds archived pitfall from MEMORY-archive.md
+        spec_text = "GOAL: Fix rounding in `src/invoice_tax.py`.\nSCOPE: `src/invoice_tax.py` | OUT: docs\nDONE WHEN: exit 0.\n"
+        found, _, total_n = pitfalls.match(spec_text, repo, top=5)
+        check(total_n >= 4 and any("invoice_tax.py" in f["text"] and f["source"] == "verifier-memory-archive" for f in found),
+              "pitfalls match searches both MEMORY.md and MEMORY-archive.md")
+
+
+def test_claude_under_90_precheck():
+    script = SCRIPTS / "claude_under_90_precheck.sh"
+    with tempfile.TemporaryDirectory() as t:
+        tmp = Path(t).resolve()
+        mock = tmp / "mock_night.py"
+
+        def run_with(code_body):
+            mock.write_text(f"#!/usr/bin/env python3\n{code_body}\n", encoding="utf-8")
+            mock.chmod(0o755)
+            env = dict(os.environ, KIT_NIGHT_PY=str(mock))
+            return subprocess.run(["sh", str(script)], env=env, capture_output=True, text=True, timeout=15)
+
+        check(run_with("print('89%')").returncode == 0, "claude_under_90_precheck exits 0 on 89%")
+        check(run_with("print('89.5')").returncode == 0, "claude_under_90_precheck exits 0 on 89.5")
+        check(run_with("print('90')").returncode == 1, "claude_under_90_precheck exits 1 on 90")
+        check(run_with("print('94%')").returncode == 1, "claude_under_90_precheck exits 1 on 94%")
+        check(run_with("print('')").returncode == 1, "claude_under_90_precheck exits 1 on empty output")
+        check(run_with("import sys; sys.exit(1)").returncode == 1, "claude_under_90_precheck exits 1 on failing night.py")
+
+
 if __name__ == "__main__":
     if shutil.which("git") is None:
         print("skip: no git")
@@ -477,8 +633,12 @@ if __name__ == "__main__":
     test_goldfish()
     test_pre_verify_gate()
     test_pitfalls()
+    test_pitfalls_compact()
     test_handoff()
     test_drift_precheck()
     test_record_outcome()
+    test_worker_settings()
+    test_worker_launch()
+    test_claude_under_90_precheck()
     print(f"\n{'FAILED: ' + str(len(FAILS)) if FAILS else 'all passed'}")
     sys.exit(1 if FAILS else 0)

@@ -3,10 +3,12 @@
 
     python3 pitfalls.py match <spec.md> --repo <checkout> [--top 5] [--json] [--inject]
     python3 pitfalls.py audit --repo <checkout> [--json]
+    python3 pitfalls.py compact --repo <checkout> [--keep 25] [--dry-run] [--json]
 
-Sources: `<repo>/.kit/agent-memory/kit-verifier/MEMORY.md` (else `.claude/agent-memory/...`, in the
-checkout or its main checkout), one entry per `- ` / `* ` / dated line with its wrapped continuation
-lines, and the repo's active kit lessons (`lessons.py list`) when the kit is there.
+Sources: `<repo>/.kit/agent-memory/kit-verifier/MEMORY.md` (and sibling `MEMORY-archive.md` when
+present; else `.claude/agent-memory/...`, in the checkout or its main checkout), one entry per
+`- ` / `* ` / dated line with its wrapped continuation lines, and the repo's active kit lessons
+(`lessons.py list`) when the kit is there.
 
 `match` scores each entry by the spec's non-generic path stems (3 points each) and its title and body
 keywords (1 point each) and prints at most --top (3 to 5, default 5) entries, about 300 tokens, as a
@@ -102,11 +104,86 @@ def kit_lessons(repo):
     return out
 
 
+def archive_file_for(mem_path):
+    return mem_path.with_name("MEMORY-archive.md") if mem_path else None
+
+
 def entries_for(repo):
     path = memory_file(repo)
     mem = parse_memory(path.read_text(encoding="utf-8", errors="replace")) if path else []
-    return [{"source": "verifier-memory", "text": t} for t in mem] + \
-           [{"source": "kit-lessons", "text": t} for t in kit_lessons(repo)], path
+    arch_path = archive_file_for(path)
+    arch = parse_memory(arch_path.read_text(encoding="utf-8", errors="replace")) if (arch_path and arch_path.is_file()) else []
+    return (
+        [{"source": "verifier-memory", "text": t} for t in mem]
+        + [{"source": "verifier-memory-archive", "text": t} for t in arch]
+        + [{"source": "kit-lessons", "text": t} for t in kit_lessons(repo)]
+    ), path
+
+
+def split_memory_blocks(text):
+    """Split MEMORY.md into (header_lines, entry_blocks) preserving each entry's raw lines."""
+    lines = (text or "").splitlines()
+    header, blocks, cur = [], [], None
+    for line in lines:
+        if ENTRY_START.match(line):
+            if cur is not None:
+                blocks.append("\n".join(cur).rstrip())
+            cur = [line]
+        elif cur is not None:
+            if not line.strip() or line.lstrip().startswith("#"):
+                blocks.append("\n".join(cur).rstrip())
+                cur = None
+                if not blocks:
+                    header.append(line)
+            else:
+                cur.append(line)
+        else:
+            header.append(line)
+    if cur is not None:
+        blocks.append("\n".join(cur).rstrip())
+    while header and not header[-1].strip():
+        header.pop()
+    return header, blocks
+
+
+def compact(repo, keep=25, dry_run=False):
+    """Move older entries from MEMORY.md into sibling MEMORY-archive.md, keeping header and latest
+    `keep` entries in MEMORY.md. Idempotent and lossless."""
+    keep = max(0, int(keep))
+    path = memory_file(repo)
+    if not path:
+        return {"ok": True, "memory": None, "archive": None, "dry_run": dry_run,
+                "total": 0, "kept": 0, "moved": 0}
+    arch_path = archive_file_for(path)
+    raw = path.read_text(encoding="utf-8", errors="replace")
+    header, blocks = split_memory_blocks(raw)
+    total = len(blocks)
+    if total <= keep:
+        return {"ok": True, "memory": str(path), "archive": str(arch_path), "dry_run": dry_run,
+                "total": total, "kept": total, "moved": 0}
+
+    older = blocks[:-keep] if keep > 0 else blocks
+    kept = blocks[-keep:] if keep > 0 else []
+
+    if not dry_run:
+        if arch_path.is_file():
+            existing_arch = arch_path.read_text(encoding="utf-8", errors="replace").rstrip("\n")
+            arch_text = (existing_arch + "\n\n" + "\n".join(older) + "\n") if existing_arch else (
+                "# Verifier memory archive\n\n" + "\n".join(older) + "\n"
+            )
+        else:
+            arch_text = "# Verifier memory archive\n\n" + "\n".join(older) + "\n"
+        arch_path.write_text(arch_text, encoding="utf-8")
+
+        new_mem_parts = []
+        if header:
+            new_mem_parts.append("\n".join(header))
+        if kept:
+            new_mem_parts.append("\n".join(kept))
+        path.write_text("\n\n".join(new_mem_parts) + ("\n" if new_mem_parts else ""), encoding="utf-8")
+
+    return {"ok": True, "memory": str(path), "archive": str(arch_path), "dry_run": dry_run,
+            "total": total, "kept": len(kept), "moved": len(older)}
 
 
 def words(text):
@@ -187,10 +264,28 @@ def main(argv=None):
     a = sub.add_parser("audit")
     a.add_argument("--repo", required=True)
     a.add_argument("--json", action="store_true")
+    c = sub.add_parser("compact")
+    c.add_argument("--repo", required=True)
+    c.add_argument("--keep", type=int, default=25)
+    c.add_argument("--dry-run", action="store_true")
+    c.add_argument("--json", action="store_true")
     args = ap.parse_args(argv)
     if not Path(args.repo).is_dir():
         print(f"pitfalls: --repo {args.repo} is not a folder", file=sys.stderr)
         return 2
+    if args.cmd == "compact":
+        res = compact(args.repo, keep=args.keep, dry_run=args.dry_run)
+        if args.json:
+            print(json.dumps(res, indent=2))
+        else:
+            if not res["memory"]:
+                print("pitfalls compact: no verifier MEMORY.md found")
+            elif res["moved"] == 0:
+                print(f"pitfalls compact: {res['total']} entries <= keep {args.keep}; nothing moved")
+            else:
+                verb = "would move" if args.dry_run else "moved"
+                print(f"pitfalls compact: {verb} {res['moved']} older entries to {res['archive']} (kept {res['kept']})")
+        return 0
     if args.cmd == "audit":
         buckets, path, n = audit(args.repo)
         if args.json:

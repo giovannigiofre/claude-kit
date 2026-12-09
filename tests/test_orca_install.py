@@ -9,6 +9,7 @@ a fake `orca` on PATH; no network, no tokens.
 Run: python3 tests/test_orca_install.py
 """
 
+import json
 import os
 import re
 import shutil
@@ -85,8 +86,11 @@ def test_dry_run():
         r = run(["--dry-run"], env)
         check(r.returncode == 0, f"dry-run exits 0 ({r.stderr.strip()})")
         check("profiles.json ->" in r.stdout, "dry-run lists profiles.json")
-        for py in sorted((ROOT / "orca" / "scripts").glob("*.py")):
-            check(f"script {py.name} ->" in r.stdout, f"dry-run lists {py.name}")
+        for sc in sorted((ROOT / "orca" / "scripts").glob("*.sh")) + sorted((ROOT / "orca" / "scripts").glob("*.py")):
+            check(f"script {sc.name} ->" in r.stdout, f"dry-run lists {sc.name}")
+        ac_targets = re.findall(r"bot autocompact -> (\S+)", r.stdout)
+        check(sorted(Path(x).parts[-3] for x in ac_targets) == ["antiriciclaggio", "ciaohost", "growth", "randombot", "studio"],
+              f"dry-run lists bot autocompact for all bots with bot.json: {ac_targets}")
         for skill_name in EXPECTED_BOT_SKILLS:
             targets = re.findall(rf"bot skill {re.escape(skill_name)} -> (\S+)", r.stdout)
             check(sorted(Path(x).parts[-3] for x in targets) == ["antiriciclaggio", "ciaohost"],
@@ -104,10 +108,19 @@ def test_install():
         state_dir = home / ".local" / "share" / "claude-kit"
         check((state_dir / "profiles.json").read_bytes() == (ROOT / "orca" / "profiles.json").read_bytes(),
               "install copies profiles.json to state dir")
-        for py in sorted((ROOT / "orca" / "scripts").glob("*.py")):
-            dst_py = state_dir / "bin" / py.name
-            check(dst_py.is_file() and dst_py.read_bytes() == py.read_bytes() and os.access(dst_py, os.X_OK),
-                  f"install copies executable {py.name} to bin/")
+        for sc in sorted((ROOT / "orca" / "scripts").glob("*.sh")) + sorted((ROOT / "orca" / "scripts").glob("*.py")):
+            dst_sc = state_dir / "bin" / sc.name
+            check(dst_sc.is_file() and dst_sc.read_bytes() == sc.read_bytes() and os.access(dst_sc, os.X_OK),
+                  f"install copies executable {sc.name} to bin/")
+        for n in ("ciaohost", "antiriciclaggio", "studio", "growth", "randombot"):
+            st_file = bots / n / ".claude" / "settings.local.json"
+            st = json.loads(st_file.read_text(encoding="utf-8")) if st_file.is_file() else {}
+            check(st.get("autoCompactWindow") == 150000 and st.get("promptCacheTtl") == "1h"
+                  and "disableClaudeAiConnectors" not in st and "enabledPlugins" not in st,
+                  f"{n} gets bot-autocompact without connector/plugin restrictions")
+            check((bots / n / "SOUL.md").read_text() == f"soul of {n}\n", f"{n} SOUL.md untouched")
+            check((bots / n / "MEMORY.md").read_text() == f"memory of {n}\n", f"{n} MEMORY.md untouched")
+            check((bots / n / "bot.json").read_text() == '{"name": "%s"}\n' % n, f"{n} bot.json untouched")
         for n in ("ciaohost", "antiriciclaggio"):
             for skill_name in EXPECTED_BOT_SKILLS:
                 src = BOT_SKILLS / skill_name
@@ -117,13 +130,12 @@ def test_install():
                 want_files = sorted(p.name for p in src.iterdir())
                 check(sorted(p.name for p in dst.iterdir()) == want_files,
                       f"{n}'s {skill_name} folder holds only the kit's files")
-            check((bots / n / "SOUL.md").read_text() == f"soul of {n}\n", f"{n} SOUL.md untouched")
-            check((bots / n / "MEMORY.md").read_text() == f"memory of {n}\n", f"{n} MEMORY.md untouched")
-            check((bots / n / "bot.json").read_text() == '{"name": "%s"}\n' % n, f"{n} bot.json untouched")
         check((bots / "ciaohost" / "skills" / "own-skill" / "SKILL.md").read_text() == "the bot's own\n",
               "the bot's other skills untouched")
-        for n, snap in untouched.items():
-            check(snapshot(bots / n) == snap, f"{n} untouched (not a project bot)")
+        for n in ("studio", "growth", "randombot"):
+            cur = {k: v for k, v in snapshot(bots / n).items() if not k.startswith(".claude")}
+            check(cur == untouched[n], f"{n} skills and files untouched (not a project bot)")
+        check(snapshot(bots / "fiscometro") == untouched["fiscometro"], "fiscometro untouched (no bot.json)")
         check("ciaohost" in r.stdout and "antiriciclaggio" in r.stdout, "the summary names the bots")
         again = snapshot(bots)
         r2 = run([], env)
