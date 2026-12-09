@@ -120,35 +120,71 @@ def entries_for(repo):
     ), path
 
 
+SECTION_HEADING = re.compile(r"^\s*#{2,}\s+\S")
+
+
 def split_memory_blocks(text):
-    """Split MEMORY.md into (header_lines, entry_blocks) preserving each entry's raw lines."""
+    """Split MEMORY.md into (preamble_lines, [(section_heading_or_None, entry_block)]).
+    Top-level `#` heading and intro prose before the first `##` section or entry stay in preamble;
+    level-2+ headings (`## ...`) stay paired with the entries that follow them."""
     lines = (text or "").splitlines()
-    header, blocks, cur = [], [], None
+    preamble, blocks, cur = [], [], None
+    current_section = None
+    seen_section_or_entry = False
+
+    def flush():
+        nonlocal cur
+        if cur is not None:
+            blocks.append((cur[0], "\n".join(cur[1]).rstrip()))
+            cur = None
+
     for line in lines:
         if ENTRY_START.match(line):
-            if cur is not None:
-                blocks.append("\n".join(cur).rstrip())
-            cur = [line]
+            flush()
+            seen_section_or_entry = True
+            cur = (current_section, [line])
+        elif SECTION_HEADING.match(line):
+            flush()
+            seen_section_or_entry = True
+            current_section = line.rstrip()
         elif cur is not None:
             if not line.strip() or line.lstrip().startswith("#"):
-                blocks.append("\n".join(cur).rstrip())
-                cur = None
-                if not blocks:
-                    header.append(line)
+                flush()
+                if line.lstrip().startswith("#") and not seen_section_or_entry:
+                    preamble.append(line)
             else:
-                cur.append(line)
+                cur[1].append(line)
         else:
-            header.append(line)
-    if cur is not None:
-        blocks.append("\n".join(cur).rstrip())
-    while header and not header[-1].strip():
-        header.pop()
-    return header, blocks
+            if not seen_section_or_entry:
+                preamble.append(line)
+    flush()
+    while preamble and not preamble[-1].strip():
+        preamble.pop()
+    return preamble, blocks
+
+
+def render_blocks(entries):
+    """Render [(section_heading_or_None, entry_block)] preserving section headings cleanly."""
+    parts = []
+    active_section = None
+    cur_group = []
+    for sec, blk in entries:
+        if sec != active_section:
+            if cur_group:
+                parts.append("\n".join(cur_group))
+                cur_group = []
+            active_section = sec
+            if sec is not None:
+                cur_group.append(sec)
+        cur_group.append(blk)
+    if cur_group:
+        parts.append("\n".join(cur_group))
+    return "\n\n".join(parts)
 
 
 def compact(repo, keep=25, dry_run=False):
-    """Move older entries from MEMORY.md into sibling MEMORY-archive.md, keeping header and latest
-    `keep` entries in MEMORY.md. Idempotent and lossless."""
+    """Move older entries from MEMORY.md into sibling MEMORY-archive.md, keeping preamble and latest
+    `keep` entries (with their section headings) in MEMORY.md. Idempotent and lossless."""
     keep = max(0, int(keep))
     path = memory_file(repo)
     if not path:
@@ -156,7 +192,7 @@ def compact(repo, keep=25, dry_run=False):
                 "total": 0, "kept": 0, "moved": 0}
     arch_path = archive_file_for(path)
     raw = path.read_text(encoding="utf-8", errors="replace")
-    header, blocks = split_memory_blocks(raw)
+    preamble, blocks = split_memory_blocks(raw)
     total = len(blocks)
     if total <= keep:
         return {"ok": True, "memory": str(path), "archive": str(arch_path), "dry_run": dry_run,
@@ -166,20 +202,21 @@ def compact(repo, keep=25, dry_run=False):
     kept = blocks[-keep:] if keep > 0 else []
 
     if not dry_run:
+        older_rendered = render_blocks(older)
         if arch_path.is_file():
             existing_arch = arch_path.read_text(encoding="utf-8", errors="replace").rstrip("\n")
-            arch_text = (existing_arch + "\n\n" + "\n".join(older) + "\n") if existing_arch else (
-                "# Verifier memory archive\n\n" + "\n".join(older) + "\n"
+            arch_text = (existing_arch + "\n\n" + older_rendered + "\n") if existing_arch else (
+                "# Verifier memory archive\n\n" + older_rendered + "\n"
             )
         else:
-            arch_text = "# Verifier memory archive\n\n" + "\n".join(older) + "\n"
+            arch_text = "# Verifier memory archive\n\n" + older_rendered + "\n"
         arch_path.write_text(arch_text, encoding="utf-8")
 
         new_mem_parts = []
-        if header:
-            new_mem_parts.append("\n".join(header))
+        if preamble:
+            new_mem_parts.append("\n".join(preamble))
         if kept:
-            new_mem_parts.append("\n".join(kept))
+            new_mem_parts.append(render_blocks(kept))
         path.write_text("\n\n".join(new_mem_parts) + ("\n" if new_mem_parts else ""), encoding="utf-8")
 
     return {"ok": True, "memory": str(path), "archive": str(arch_path), "dry_run": dry_run,

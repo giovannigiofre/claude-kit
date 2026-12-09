@@ -40,7 +40,7 @@ DOC_LIKE = re.compile(r"\.(?:md|mdx|txt|rst)$|^(?:docs|plans)/")
 DOMAIN = re.compile(r"^[\w-]+\.(?:com|org|net|io|dev|it|ch|app|ai|co|eu|gov|edu)$", re.I)
 ZIP_INTERNAL = re.compile(r"^(?:xl|word|ppt|_rels|docProps|META-INF)/", re.I)
 PLACEHOLDER = re.compile(r"[<>{}]|YYYY|(?<![A-Za-z])(?:MM|DD)(?![A-Za-z])")
-ABBREV_SEG = re.compile(r"^[A-Za-z]{1,2}\.[A-Za-z0-9]+$")
+ABBREV_SEG = re.compile(r"^(?:[A-Za-z]{1,3}\.\d+[A-Za-z0-9._-]*|[A-Z]{1,3}\.[A-Z]{2,8})$")
 LINK = re.compile(r"\[[^\]]*\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)")
 
 

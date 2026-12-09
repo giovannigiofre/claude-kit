@@ -19,6 +19,7 @@ Standard library only; no network, no tokens.
 
 import argparse
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -36,10 +37,13 @@ def normalize_orca_agent(agent):
     return "antigravity" if a == "agy" else a
 
 
-def build_create_cmd(repo, name=None, base_branch=None):
-    cmd = ["orca", "worktree", "create", "--repo", str(repo)]
-    if name:
-        cmd += ["--name", name]
+def default_worktree_name(item):
+    slug = re.sub(r"[^A-Za-z0-9._-]+", "-", str(item or "").strip()).strip("-") or "worker"
+    return slug if slug.startswith("item-") else f"item-{slug}"
+
+
+def build_create_cmd(repo, name, base_branch=None):
+    cmd = ["orca", "worktree", "create", "--repo", str(repo), "--name", str(name)]
     if base_branch:
         cmd += ["--base-branch", base_branch]
     cmd += ["--setup", "inherit", "--json"]
@@ -72,15 +76,22 @@ def parse_worktree_path(stdout):
         data = json.loads(text)
     except ValueError:
         return None
-    if isinstance(data, dict):
+    if not isinstance(data, dict):
+        return None
+    candidates = []
+    if isinstance(data.get("result"), dict):
+        candidates.append(data["result"])
+    candidates.append(data)
+    for obj in candidates:
         for key in ("path", "worktreePath", "worktree_path", "dir"):
-            if isinstance(data.get(key), str) and data[key].strip():
-                return data[key].strip()
-        wt = data.get("worktree")
-        if isinstance(wt, dict):
-            for key in ("path", "dir"):
-                if isinstance(wt.get(key), str) and wt[key].strip():
-                    return wt[key].strip()
+            if isinstance(obj.get(key), str) and obj[key].strip():
+                return obj[key].strip()
+        for nested_key in ("worktree", "workspace"):
+            nested = obj.get(nested_key)
+            if isinstance(nested, dict):
+                for key in ("path", "worktreePath", "worktree_path", "dir"):
+                    if isinstance(nested.get(key), str) and nested[key].strip():
+                        return nested[key].strip()
     return None
 
 
@@ -93,15 +104,46 @@ def local_path_from_selector(selector):
     return None
 
 
+def resolve_repo_path(repo_arg, worktree_arg=None):
+    """Resolve `--repo` (accepting `path:<dir>`, a local dir, `name:<slug>`, or bare `<slug>`)
+    to a local checkout path for `profiles.py` and `worker_settings.py`."""
+    raw = str(repo_arg or "").strip()
+    stripped = raw[5:] if raw.startswith("path:") else raw
+    if stripped and Path(stripped).is_dir():
+        return str(Path(stripped).resolve())
+
+    if worktree_arg:
+        local_wt = local_path_from_selector(worktree_arg)
+        if local_wt and Path(local_wt).is_dir():
+            main = profiles.main_checkout(local_wt)
+            return str(main.resolve()) if main else str(Path(local_wt).resolve())
+
+    slug = raw[5:] if raw.startswith("name:") else raw
+    if slug:
+        try:
+            r = subprocess.run(["orca", "repo", "list"], capture_output=True, text=True, timeout=10)
+            if r.returncode == 0:
+                for line in r.stdout.splitlines():
+                    parts = line.split()
+                    if len(parts) >= 2:
+                        candidate = parts[-1]
+                        if (parts[1] == slug or Path(candidate).name == slug) and Path(candidate).is_dir():
+                            return str(Path(candidate).resolve())
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+    return None
+
+
 def launch(args, runner=subprocess.run):
-    repo_path = str(Path(args.repo).resolve()) if Path(args.repo).is_dir() else None
+    repo_path = resolve_repo_path(args.repo, args.worktree)
     entry = profiles.resolve(args.role, repo=repo_path, profile=args.profile)
     agent = normalize_orca_agent(entry["agent"])
     spec_file = str(Path(args.spec_file).resolve()) if Path(args.spec_file).is_file() else args.spec_file
 
     steps = []
     if not args.worktree:
-        create_cmd = build_create_cmd(args.repo, name=args.name, base_branch=args.base_branch)
+        wt_name = args.name or default_worktree_name(args.item)
+        create_cmd = build_create_cmd(args.repo, name=wt_name, base_branch=args.base_branch)
         if args.dry_run:
             wt_placeholder = "<new-worktree-path>"
             settings_cmd = [sys.executable, str(HERE / "worker_settings.py"), "apply", wt_placeholder, "--repo", str(args.repo)]

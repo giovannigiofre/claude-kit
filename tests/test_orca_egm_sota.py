@@ -414,10 +414,11 @@ def test_drift_precheck():
         check(r_clean.returncode == 1 and not res_clean["signals"],
               f"drift_precheck skips (exit 1) and ignores abbreviations/xl-xml/YYYY templates ({res_clean['signals']})")
 
-        # Now introduce a real dead path and broken markdown link
+        # Now introduce real dead paths (including 1-2 letter filenames!) and broken markdown link
         (repo / "docs" / "architecture" / "spec.md").write_text(
             "# Living Spec\n\n"
-            "Real dead path: `src/deleted_module.py`.\n"
+            "Real dead paths: `src/deleted_module.py`, `src/db.ts`, `src/ai.py`, `src/ui.tsx`, "
+            "`lib/ws.js`, `src/io.go`, `docs/ux.md`.\n"
             "Broken link: [missing](./does_not_exist.md).\n",
             encoding="utf-8",
         )
@@ -425,8 +426,10 @@ def test_drift_precheck():
         res_dirty = json.loads(r_dirty.stdout)
         kinds = {s["kind"] for s in res_dirty["signals"]}
         details = {s["detail"] for s in res_dirty["signals"]}
-        check(r_dirty.returncode == 0 and {"dead-path", "broken-link"}.issubset(kinds) and "src/deleted_module.py" in details,
-              f"drift_precheck exits 0 and catches real dead-path + broken-link ({res_dirty['signals']})")
+        expected_dead = {"src/deleted_module.py", "src/db.ts", "src/ai.py", "src/ui.tsx",
+                         "lib/ws.js", "src/io.go", "docs/ux.md"}
+        check(r_dirty.returncode == 0 and {"dead-path", "broken-link"}.issubset(kinds) and expected_dead.issubset(details),
+              f"drift_precheck exits 0 and catches 1-2 letter dead paths + broken-link ({details})")
 
 
 def test_record_outcome():
@@ -561,6 +564,37 @@ def test_worker_launch():
         check("antigravity" in cmd_agy and "agy" not in cmd_agy and "--effort" not in cmd_agy,
               "worker_launch normalizes agy -> antigravity and omits --effort")
 
+        # Regression 1: parse_worktree_path unwraps Orca JSON `result` envelope
+        env1 = json.dumps({"id": "1", "ok": True, "result": {"worktree": {"path": "/tmp/wt-nested"}}})
+        env2 = json.dumps({"id": "2", "ok": True, "result": {"path": "/tmp/wt-direct"}})
+        env3 = json.dumps({"id": "3", "ok": True, "result": {"workspace": {"path": "/tmp/wt-ws"}}})
+        check(worker_launch.parse_worktree_path(env1) == "/tmp/wt-nested",
+              "parse_worktree_path unwraps result.worktree.path")
+        check(worker_launch.parse_worktree_path(env2) == "/tmp/wt-direct",
+              "parse_worktree_path unwraps result.path")
+        check(worker_launch.parse_worktree_path(env3) == "/tmp/wt-ws",
+              "parse_worktree_path unwraps result.workspace.path")
+
+        # Regression 2: --repo path:<dir> and --repo <name> --worktree path:<wt> load kit.json overrides,
+        # and omitting --name still emits --name item-<n> on create
+        (repo / "kit.json").write_text(json.dumps({"orca": {"profile": "neon-verifier"}}), encoding="utf-8")
+        r_path = run_cli("worker_launch.py", "--repo", f"path:{repo}", "--role", "verifier", "--item", "42",
+                         "--spec-file", str(spec), "--dry-run", "--json")
+        check(r_path.returncode == 0, f"worker_launch --repo path:<dir> exits 0 ({r_path.stderr.strip()})")
+        jp = json.loads(r_path.stdout)
+        check(jp["agent"] == "antigravity" and jp["model"] == "gemini-4-neon-medium",
+              "worker_launch --repo path:<dir> reads kit.json profile override")
+        create_cmd = jp["commands"][0]
+        check("--name" in create_cmd and "item-42" in create_cmd,
+              f"worker_launch defaults --name when omitted ({create_cmd})")
+
+        r_wt = run_cli("worker_launch.py", "--repo", "my-slug", "--role", "verifier", "--item", "42",
+                       "--worktree", f"path:{repo}", "--spec-file", str(spec), "--dry-run", "--json")
+        check(r_wt.returncode == 0, "worker_launch --repo <name> --worktree path:<wt> exits 0")
+        jw = json.loads(r_wt.stdout)
+        check(jw["agent"] == "antigravity" and jw["model"] == "gemini-4-neon-medium",
+              "worker_launch resolves kit.json via --worktree main checkout when --repo is a slug")
+
 
 def test_pitfalls_compact():
     with tempfile.TemporaryDirectory() as t:
@@ -602,6 +636,34 @@ def test_pitfalls_compact():
         found, _, total_n = pitfalls.match(spec_text, repo, top=5)
         check(total_n >= 4 and any("invoice_tax.py" in f["text"] and f["source"] == "verifier-memory-archive" for f in found),
               "pitfalls match searches both MEMORY.md and MEMORY-archive.md")
+
+        # Regression 4: multi-section MEMORY.md preserves ## Recent and moves ## Old cleanly (no orphan/dropped heading)
+        repo2 = init_repo(tmp / "repo2")
+        mem2 = repo2 / ".kit" / "agent-memory" / "kit-verifier" / "MEMORY.md"
+        mem2.parent.mkdir(parents=True)
+        mem2.write_text(
+            "# Memory\n\n"
+            "## Old\n"
+            "- e1: first old item\n"
+            "- e2: second old item\n\n"
+            "## Recent\n"
+            "- e3: first recent item\n"
+            "- e4: second recent item\n",
+            encoding="utf-8",
+        )
+        rc = run_cli("pitfalls.py", "compact", "--repo", str(repo2), "--keep", "2", "--json")
+        check(rc.returncode == 0, "pitfalls compact on multi-section MEMORY.md exits 0")
+        m2_body = mem2.read_text(encoding="utf-8")
+        a2_body = mem2.with_name("MEMORY-archive.md").read_text(encoding="utf-8")
+        check("## Recent" in m2_body and "## Old" not in m2_body and "- e3:" in m2_body and "- e4:" in m2_body,
+              f"multi-section compact preserves ## Recent and removes orphaned ## Old ({m2_body!r})")
+        check("## Old" in a2_body and "- e1:" in a2_body and "- e2:" in a2_body,
+              f"multi-section compact moves ## Old + e1/e2 to archive ({a2_body!r})")
+        # Repeat compact is idempotent with zero duplicated headings
+        rc2 = run_cli("pitfalls.py", "compact", "--repo", str(repo2), "--keep", "2", "--json")
+        check(rc2.returncode == 0 and mem2.read_text(encoding="utf-8") == m2_body
+              and mem2.with_name("MEMORY-archive.md").read_text(encoding="utf-8") == a2_body,
+              "multi-section compact is idempotent with zero duplicated headings")
 
 
 def test_claude_under_90_precheck():
