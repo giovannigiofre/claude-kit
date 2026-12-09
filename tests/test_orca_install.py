@@ -84,6 +84,9 @@ def test_dry_run():
         before = snapshot(tmp)
         r = run(["--dry-run"], env)
         check(r.returncode == 0, f"dry-run exits 0 ({r.stderr.strip()})")
+        check("profiles.json ->" in r.stdout, "dry-run lists profiles.json")
+        for py in sorted((ROOT / "orca" / "scripts").glob("*.py")):
+            check(f"script {py.name} ->" in r.stdout, f"dry-run lists {py.name}")
         for skill_name in EXPECTED_BOT_SKILLS:
             targets = re.findall(rf"bot skill {re.escape(skill_name)} -> (\S+)", r.stdout)
             check(sorted(Path(x).parts[-3] for x in targets) == ["antiriciclaggio", "ciaohost"],
@@ -98,6 +101,13 @@ def test_install():
         untouched = {n: snapshot(bots / n) for n in ("studio", "growth", "randombot", "fiscometro")}
         r = run([], env)
         check(r.returncode == 0, f"install exits 0 ({r.stderr.strip()[-300:]})")
+        state_dir = home / ".local" / "share" / "claude-kit"
+        check((state_dir / "profiles.json").read_bytes() == (ROOT / "orca" / "profiles.json").read_bytes(),
+              "install copies profiles.json to state dir")
+        for py in sorted((ROOT / "orca" / "scripts").glob("*.py")):
+            dst_py = state_dir / "bin" / py.name
+            check(dst_py.is_file() and dst_py.read_bytes() == py.read_bytes() and os.access(dst_py, os.X_OK),
+                  f"install copies executable {py.name} to bin/")
         for n in ("ciaohost", "antiriciclaggio"):
             for skill_name in EXPECTED_BOT_SKILLS:
                 src = BOT_SKILLS / skill_name

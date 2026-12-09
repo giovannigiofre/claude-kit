@@ -42,5 +42,31 @@ Phone: Orca Mobile on the tailnet; `orca pair --mobile --address <this Mac's Tai
 the QR. No Relay, nothing public. The Mac must be awake.
 
 Also: a weekly scout per project (`routines/scout.md`, one project a day, `scripts/scout_precheck.sh`
-skips it when five cards wait or nothing was committed that week) and a lesson review on the 1st and
-15th (`routines/learn.md`, ledger only).
+skips it when five cards wait or nothing was committed that week), a living-doc drift audit
+(`routines/drift-audit.md`, gated at 0 tokens by `scripts/drift_precheck.py`), and a lesson review
+on the 1st and 15th (`routines/learn.md`, ledger only).
+
+## Spec-first workflow scripts and role profiles
+
+`install.sh` copies `orca/profiles.json` to `~/.local/share/claude-kit/profiles.json` and every
+`orca/scripts/*.py` to `~/.local/share/claude-kit/bin/`:
+
+- `profiles.py` + `profiles.json`: resolves `--agent`, `--model`, `--effort` for the 5 role slots
+  (`coder_default`, `coder_heavy`, `goldfish_critic`, `goldfish_lead`, `verifier`) across 3 presets
+  (`claude-default`, `neon-verifier`, `all-gemini`) plus per-repo overrides in `kit.json` (`orca.profile`,
+  `orca.models`). Antigravity slots always use Gemini 4 Neon (`gemini-4-neon-medium`); configuring
+  third-party `claude-*` or `gpt-*` models on `antigravity`/`agy` is rejected loudly.
+- `spec_gate.py`: zero-token pre-code spec gate (reuses `items.py brief_problems()`, grounds repo
+  paths and `origin/<branch>` refs, classifies Traffic-Light tier `GREEN`/`YELLOW`/`RED`).
+- `pitfalls.py`: zero-token progressive-disclosure matcher (`match`) and bucketed auditor (`audit`)
+  over `.kit/agent-memory/kit-verifier/MEMORY.md` and active kit lessons.
+- `goldfish.py`: stateless read-only spec reviewer (`0/1/2` lenses by tier) with allowlisted child
+  environment, fallback handling, and `--dry-run`.
+- `pre_verify_gate.py`: zero-token pre-verifier rail (clean tree, PR head/state/mergeable, recorded
+  `gate.py status verify`, `SCOPE`/`OUT` diff boundaries, test reward-hacking markers).
+- `handoff.py`: advisory-only cost `telemetry` (always exits `0`; never stops workers over virtual
+  dollar or tool-count budgets) and `pack` for real stuck loops (`--repeats 2`) or 90% weekly limits.
+- `drift_precheck.py`: zero-token precheck for `routines/drift-audit.md` (dead spec->code paths,
+  broken links, code without spec updates, stale specs).
+- `record_outcome.py`: appends worker verdicts (`pass`, `fail`, `cannot_verify`) to
+  `~/.local/share/claude-kit/orca-outcomes.jsonl` and optionally logs repeated defects via `lessons.py`.

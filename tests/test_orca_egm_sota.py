@@ -1,0 +1,484 @@
+#!/usr/bin/env python3
+"""Zero-token unit tests for the Orca EGM SOTA workflow scripts under orca/.
+
+Covers:
+  1. profiles.py + profiles.json (presets, Antigravity=Gemini 4 Neon rule, claude-*/gpt-* rejection, kit.json overrides)
+  2. spec_gate.py (items.py reuse, repo path/ref grounding, range stripping, affirmative-only tiering, slot/over-gating)
+  3. goldfish.py (dry-run by tier, allowlisted child env, antigravity/agy adapter, fallback, not_run never approves)
+  4. pre_verify_gate.py (dirty tree, PR checks, SCOPE/OUT diff check, test reward-hacking markers, refactor assertions)
+  5. pitfalls.py (wrapped MEMORY.md parsing, stem/keyword ranking, --inject, audit buckets)
+  6. handoff.py (advisory telemetry ALWAYS exits 0 on huge $/tool totals; pack gating on repeats/usage-pct)
+  7. drift_precheck.py (ignores slash abbreviations, xl/workbook.xml, YYYY/MM/DD templates; catches real drift)
+  8. record_outcome.py (JSONL append, invalid verdict rejection, repeated-defect lessons.py bridge)
+
+Run: python3 tests/test_orca_egm_sota.py
+"""
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+SCRIPTS = ROOT / "orca" / "scripts"
+sys.path.insert(0, str(SCRIPTS))
+
+import drift_precheck  # noqa: E402
+import goldfish  # noqa: E402
+import handoff  # noqa: E402
+import pitfalls  # noqa: E402
+import pre_verify_gate  # noqa: E402
+import profiles  # noqa: E402
+import record_outcome  # noqa: E402
+import spec_gate  # noqa: E402
+
+FAILS = []
+
+
+def check(ok, what):
+    print(("ok   " if ok else "FAIL ") + what)
+    if not ok:
+        FAILS.append(what)
+
+
+def git(repo, *args):
+    r = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True, timeout=30)
+    assert r.returncode == 0, f"git {' '.join(args)} failed: {r.stderr}"
+    return r.stdout.strip()
+
+
+def init_repo(path):
+    path.mkdir(parents=True, exist_ok=True)
+    git(path, "init", "-b", "main")
+    git(path, "config", "user.email", "test@example.com")
+    git(path, "config", "user.name", "Test User")
+    (path / "src").mkdir()
+    (path / "src" / "app.py").write_text("def add(a, b):\n    return a + b\n", encoding="utf-8")
+    (path / "tests").mkdir()
+    (path / "tests" / "test_app.py").write_text("assert 1 + 1 == 2\n", encoding="utf-8")
+    git(path, "add", ".")
+    git(path, "commit", "-m", "initial")
+    git(path, "update-ref", "refs/remotes/origin/main", "HEAD")
+    return path
+
+
+def run_cli(script_name, *args, env=None):
+    merged = dict(os.environ)
+    if env:
+        merged.update(env)
+    return subprocess.run(
+        [sys.executable, str(SCRIPTS / script_name), *args],
+        capture_output=True, text=True, env=merged, timeout=30,
+    )
+
+
+def test_profiles():
+    data = profiles.load_profiles(ROOT / "orca" / "profiles.json")
+    for preset_name in ("claude-default", "neon-verifier", "all-gemini"):
+        table = profiles.preset(data, preset_name)
+        for role in data["roles"]:
+            entry = table[role]
+            if entry["agent"] in ("antigravity", "agy"):
+                check(entry["model"] == "gemini-4-neon-medium",
+                      f"{preset_name}.{role} uses Gemini 4 Neon ({entry['model']})")
+    cd = profiles.preset(data, "claude-default")
+    check(cd["goldfish_critic"]["fallback"] == {"agent": "claude", "model": "sonnet", "effort": "medium"},
+          "goldfish_critic fallback is native claude sonnet")
+    check(cd["goldfish_lead"]["fallback"] == {"agent": "claude", "model": "sonnet", "effort": "medium"},
+          "goldfish_lead fallback is native claude sonnet")
+
+    with tempfile.TemporaryDirectory() as t:
+        tmp = Path(t).resolve()
+        repo = init_repo(tmp / "repo")
+        (repo / "kit.json").write_text(json.dumps({
+            "orca": {"profile": "neon-verifier", "models": {"coder_default": {"model": "opus"}}}
+        }), encoding="utf-8")
+        r = run_cli("profiles.py", "--role", "verifier", "--repo", str(repo), "--json")
+        check(r.returncode == 0, "profiles CLI resolves neon-verifier verifier")
+        got = json.loads(r.stdout)
+        check(got["agent"] == "antigravity" and got["model"] == "gemini-4-neon-medium",
+              "neon-verifier verifier resolves to antigravity/gemini-4-neon-medium")
+        r2 = run_cli("profiles.py", "--role", "coder_default", "--repo", str(repo))
+        check(r2.returncode == 0 and "--agent claude --model opus --effort medium" in r2.stdout,
+              "kit.json orca.models overrides coder_default")
+
+        # Reject claude-* and gpt-* on antigravity/agy in kit.json overrides
+        for bad_agent, bad_model in (("antigravity", "claude-sonnet-4"), ("agy", "gpt-5"), ("antigravity", "sonnet")):
+            (repo / "kit.json").write_text(json.dumps({
+                "orca": {"models": {"verifier": {"agent": bad_agent, "model": bad_model, "effort": "medium"}}}
+            }), encoding="utf-8")
+            bad = run_cli("profiles.py", "--role", "verifier", "--repo", str(repo))
+            check(bad.returncode != 0 and "Gemini" in bad.stderr,
+                  f"profiles rejects {bad_agent}/{bad_model} loudly")
+
+        # Reject bad model inside a custom profiles.json preset too
+        bad_prof = tmp / "bad_profiles.json"
+        bad_prof.write_text(json.dumps({
+            "default": "bad",
+            "roles": ["verifier"],
+            "presets": {"bad": {"verifier": {"agent": "agy", "model": "claude-opus-4", "effort": "medium"}}},
+        }), encoding="utf-8")
+        bad2 = run_cli("profiles.py", "--role", "verifier", env={"KIT_ORCA_PROFILES": str(bad_prof)})
+        check(bad2.returncode != 0, "profiles rejects claude-* on agy in preset file")
+
+        # Unknown profile / role
+        u1 = run_cli("profiles.py", "--role", "unknown_role")
+        u2 = run_cli("profiles.py", "--role", "verifier", "--profile", "no_such_profile")
+        check(u1.returncode != 0 and u2.returncode != 0, "profiles exits non-zero on unknown role/profile")
+
+
+def test_spec_gate():
+    with tempfile.TemporaryDirectory() as t:
+        tmp = Path(t).resolve()
+        repo = init_repo(tmp / "repo")
+        # Create a merged branch and an unmerged branch on origin
+        git(repo, "update-ref", "refs/remotes/origin/merged-feat", "HEAD")
+
+        good_spec = (
+            "ITEM: test-1\n"
+            "KIND: ship\n"
+            "GOAL: Update `src/app.py` and create new `src/helper.py`.\n"
+            "SCOPE: `src/app.py`, `src/helper.py` (new) | OUT: `auth/login.py` and secrets migration\n"
+            "DONE WHEN: `python3 tests/test_app.py` exits 0 on `origin/main...HEAD`.\n"
+            "RULES: never read credentials or secrets.\n"
+        )
+        res = spec_gate.check(good_spec, repo=repo)
+        check(res["ok"], f"good GREEN spec passes ({res['problems']})")
+        check(res["tier"] == "GREEN", f"OUT/negative-rules auth/secrets do not raise tier (got {res['tier']})")
+        check(res["lint"] == "kit items.py", f"spec_gate reuses kit items.py ({res['lint']})")
+
+        # Range operator stripping & merged branch warning
+        merged_spec = (
+            "ITEM: test-2\n"
+            "GOAL: Compare `origin/merged-feat..HEAD`.\n"
+            "SCOPE: `src/app.py` | OUT: docs\n"
+            "DONE WHEN: exit 0.\n"
+        )
+        res_m = spec_gate.check(merged_spec, repo=repo)
+        check(res_m["ok"], "origin/<branch>..HEAD range operator stripped cleanly")
+        check(any(w["code"] == "BRANCH_MERGED" for w in res_m["warnings"]), "already-merged branch warns")
+
+        # Missing path & missing ref
+        broken_spec = (
+            "ITEM: test-3\n"
+            "GOAL: Edit `src/nonexistent.py` from `origin/no-such-branch`.\n"
+            "SCOPE: `src/nonexistent.py` | OUT: nothing\n"
+            "DONE WHEN: looks good to me.\n"
+        )
+        res_b = spec_gate.check(broken_spec, repo=repo)
+        codes = {p["code"] for p in res_b["problems"]}
+        check({"PATH_MISSING", "REF_MISSING", "DONE_WHEN_SELF_JUDGED"}.issubset(codes),
+              f"broken spec catches missing path/ref and self-judged DONE WHEN ({codes})")
+
+        # YELLOW/RED without concrete scope paths + slot contradiction + study over-gating
+        red_bad = (
+            "ITEM: test-4\n"
+            "KIND: study\n"
+            "GOAL: Audit authentication and run the test suite in parallel, plus e2e.\n"
+            "SCOPE: backend code | OUT: frontend\n"
+            "CHECKS: run heavy gate via node scripts/slot.mjs heavy.\n"
+            "DONE WHEN: report written to report.md.\n"
+        )
+        res_r = spec_gate.check(red_bad)
+        rcodes = {p["code"] for p in res_r["problems"]}
+        check(res_r["tier"] == "RED", "auth raises tier to RED")
+        check({"SCOPE_NOT_CONCRETE", "SLOT_CONTRADICTION", "OVER_GATING"}.issubset(rcodes),
+              f"catches non-concrete scope, slot contradiction, over-gating ({rcodes})")
+
+
+def test_goldfish():
+    # Allowlisted child env strips secrets
+    dirty_env = {
+        "PATH": "/usr/bin:/bin",
+        "HOME": "/tmp/fake",
+        "ANTHROPIC_API_KEY": "sk-ant-secret",
+        "OPENAI_API_KEY": "sk-openai-secret",
+        "GITHUB_TOKEN": "ghp_secret",
+        "ORCA_BOT_TOOLS_TOKEN": "tok-secret",
+        "MY_CUSTOM_PASSWORD": "pw",
+    }
+    clean = goldfish.child_env(dirty_env)
+    check(set(clean.keys()) == {"PATH", "HOME"}, f"goldfish child_env strips all secrets ({clean.keys()})")
+
+    # Adapters for both antigravity and agy
+    cmd_ag = goldfish.command_for({"agent": "antigravity", "model": "gemini-4-neon-medium", "effort": "medium"}, "P", 120)
+    cmd_agy = goldfish.command_for({"agent": "agy", "model": "gemini-4-neon-medium", "effort": "medium"}, "P", 120)
+    check(cmd_ag == cmd_agy and cmd_ag[0] == "agy" and "--sandbox" in cmd_ag and "--disable-slash-commands" in cmd_ag,
+          "antigravity and agy both invoke sandboxed agy CLI")
+
+    # Normalize turns APPROVE with blockers into REVISE
+    norm = goldfish.normalize({"verdict": "APPROVE", "blockers": ["missing test"], "majors": [],
+                               "scope_split_recommended": False, "paraphrase": "x"})
+    check(norm and norm["verdict"] == "REVISE", "goldfish normalize forces REVISE when blockers exist")
+
+    with tempfile.TemporaryDirectory() as t:
+        tmp = Path(t).resolve()
+        repo = init_repo(tmp / "repo")
+        spec = tmp / "spec.md"
+        spec.write_text("GOAL: Migrate database auth schema.\nSCOPE: `src/app.py` | OUT: docs\nDONE WHEN: exit 0.\n",
+                        encoding="utf-8")
+
+        # Dry-run on RED -> 2 lenses
+        r_red = run_cli("goldfish.py", str(spec), "--repo", str(repo), "--dry-run", "--json")
+        check(r_red.returncode == 0, "goldfish --dry-run exits 0")
+        dr = json.loads(r_red.stdout)
+        check(dr["tier"] == "RED" and len(dr["lenses"]) == 2, "RED tier schedules 2 lenses")
+
+        # Dry-run on GREEN -> 0 lenses
+        r_green = run_cli("goldfish.py", str(spec), "--repo", str(repo), "--tier", "GREEN", "--dry-run", "--json")
+        check(r_green.returncode == 0 and len(json.loads(r_green.stdout)["lenses"]) == 0,
+              "GREEN tier schedules 0 lenses")
+
+        # Fallback on quota error
+        calls = []
+
+        def fake_runner_fallback(cmd, **_kw):
+            calls.append(cmd[0])
+            if cmd[0] == "agy":
+                return subprocess.CompletedProcess(cmd, 1, "", "429 quota exceeded")
+            payload = json.dumps({"verdict": "APPROVE", "blockers": [], "majors": [],
+                                  "scope_split_recommended": False, "paraphrase": "ok"})
+            return subprocess.CompletedProcess(cmd, 0, payload, "")
+
+        res_fb = goldfish.run_lens("combined", spec.read_text(), repo, None, 60, runner=fake_runner_fallback)
+        check(res_fb["status"] == "ok" and res_fb["used_fallback"] and calls == ["agy", "claude"],
+              "goldfish falls back to native claude on agy quota error")
+
+        # Both fail -> not_run, exit 3 (never zero findings / APPROVE)
+        def fake_runner_fail(cmd, **_kw):
+            return subprocess.CompletedProcess(cmd, 124, "", "timed out")
+
+        res_nr = goldfish.run_lens("combined", spec.read_text(), repo, None, 60, runner=fake_runner_fail)
+        check(res_nr["status"] == "not_run" and goldfish.overall([res_nr]) == "NOT_RUN" and goldfish.EXIT["NOT_RUN"] == 3,
+              "goldfish marks double-failed reviewer not_run (exit 3), never APPROVE")
+
+
+def test_pre_verify_gate():
+    with tempfile.TemporaryDirectory() as t:
+        tmp = Path(t).resolve()
+        repo = init_repo(tmp / "repo")
+        spec_text = (
+            "ITEM: pv-1\n"
+            "KIND: refactor\n"
+            "GOAL: Refactor `src/app.py`.\n"
+            "SCOPE: `src/app.py`, `tests/test_app.py` | OUT: `docs/`\n"
+            "DONE WHEN: tests pass.\n"
+        )
+        # Make an in-scope commit
+        (repo / "src" / "app.py").write_text("def add(a, b):\n    return int(a) + int(b)\n", encoding="utf-8")
+        git(repo, "add", "src/app.py")
+        git(repo, "commit", "-m", "refactor add")
+        head = git(repo, "rev-parse", "HEAD")
+
+        # Mock gh returning OPEN + MERGEABLE + matching head
+        res_ok = pre_verify_gate.check(
+            repo, spec_text, pr="42", base="origin/main",
+            gh=lambda _r, _p: ({"state": "OPEN", "mergeable": "MERGEABLE", "headRefOid": head}, ""),
+        )
+        check(res_ok["ok"], f"clean in-scope branch with matching PR passes ({res_ok['problems']})")
+
+        # Moved PR head fails
+        res_moved = pre_verify_gate.check(
+            repo, spec_text, pr="42", base="origin/main",
+            gh=lambda _r, _p: ({"state": "OPEN", "mergeable": "MERGEABLE", "headRefOid": "deadbeef"}, ""),
+        )
+        check(not res_moved["ok"] and any(p["code"] == "PR_HEAD_MOVED" for p in res_moved["problems"]),
+              "pre_verify_gate catches PR_HEAD_MOVED")
+
+        # Dirty tree fails
+        (repo / "untracked.txt").write_text("dirty\n", encoding="utf-8")
+        res_dirty = pre_verify_gate.check(repo, spec_text, base="origin/main")
+        check(not res_dirty["ok"] and any(p["code"] == "DIRTY_TREE" for p in res_dirty["problems"]),
+              "pre_verify_gate catches DIRTY_TREE")
+        (repo / "untracked.txt").unlink()
+
+        # Out-of-scope file + test reward hacking + net removed assertions in refactor
+        (repo / "docs").mkdir()
+        (repo / "docs" / "note.md").write_text("out of scope\n", encoding="utf-8")
+        (repo / "tests" / "test_app.py").write_text("# it.skip('x')\n# .kit/evidence/foo\n", encoding="utf-8")
+        git(repo, "add", ".")
+        git(repo, "commit", "-m", "bad changes")
+        res_bad = pre_verify_gate.check(repo, spec_text, base="origin/main")
+        bcodes = {p["code"] for p in res_bad["problems"]}
+        check({"OUT_OF_SCOPE", "IN_OUT_PATHS", "TEST_HACK", "ASSERTIONS_REMOVED"}.issubset(bcodes),
+              f"pre_verify_gate catches scope violation, test hacks, removed assertions ({bcodes})")
+
+
+def test_pitfalls():
+    with tempfile.TemporaryDirectory() as t:
+        tmp = Path(t).resolve()
+        repo = init_repo(tmp / "repo")
+        mem = repo / ".kit" / "agent-memory" / "kit-verifier" / "MEMORY.md"
+        mem.parent.mkdir(parents=True)
+        mem.write_text(
+            "# Verifier memory\n\n"
+            "- billing_calc.py: rounding bug when currency has 0 decimals;\n"
+            "  always check JPY and EUR totals together.\n"
+            "- test_auth.py: vacuous mock passed even when token verification was deleted.\n"
+            "- docs/api.md: PR says endpoint returns 200 but code returned 201 (spec drift).\n"
+            "- worker_pool.py: race condition when two parallel threads grab the same lock.\n"
+            "- linter_rule: hardcoded literal regex missed escaped quotes.\n",
+            encoding="utf-8",
+        )
+        spec = tmp / "spec.md"
+        spec.write_text(
+            "GOAL: Fix rounding in `src/billing_calc.py` for EUR and JPY.\n"
+            "SCOPE: `src/billing_calc.py` | OUT: docs\n"
+            "DONE WHEN: tests pass.\n",
+            encoding="utf-8",
+        )
+        found, _path, n = pitfalls.match(spec.read_text(), repo, top=3)
+        check(n >= 5 and found and "billing_calc.py" in found[0]["text"],
+              "pitfalls match parses wrapped entries and ranks path-stem match #1")
+
+        # --inject writes and replaces idempotently
+        r1 = run_cli("pitfalls.py", "match", str(spec), "--repo", str(repo), "--inject")
+        r2 = run_cli("pitfalls.py", "match", str(spec), "--repo", str(repo), "--inject")
+        body = spec.read_text(encoding="utf-8")
+        check(r1.returncode == 0 and r2.returncode == 0 and body.count("PITFALLS:") == 1,
+              "pitfalls --inject inserts once and replaces cleanly")
+
+        buckets, _, _ = pitfalls.audit(repo)
+        check(all(len(buckets[k]) >= 1 for k in ("linter-graduation", "vacuous-test", "spec-drift", "concurrency")),
+              f"pitfalls audit populates all 4 buckets ({ {k: len(v) for k, v in buckets.items()} })")
+
+
+def test_handoff():
+    with tempfile.TemporaryDirectory() as t:
+        tmp = Path(t).resolve()
+        repo = init_repo(tmp / "repo")
+        costs = repo / ".kit" / "costs"
+        costs.mkdir(parents=True)
+        # Huge dollar & tool totals + corrupt JSON file: telemetry MUST STILL exit 0!
+        (costs / "s1.json").write_text(json.dumps({"session": "s1", "model": "opus", "usd": 99999.99, "tools": 500000, "minutes": 900}), encoding="utf-8")
+        (costs / "broken.json").write_text("{not json", encoding="utf-8")
+        r = run_cli("handoff.py", "telemetry", "--repo", str(repo), "--json")
+        check(r.returncode == 0, "handoff telemetry ALWAYS exits 0 even on $99,999.99 and 500,000 tools")
+        tj = json.loads(r.stdout)
+        check(tj["advisory"] is True and tj["totals"]["usd"] == 99999.99 and tj["totals"]["tools"] == 500000,
+              "handoff telemetry reports totals as advisory only (no virtual-budget kill switch)")
+
+        spec = tmp / "spec.md"
+        spec.write_text("ITEM: h-1\nGOAL: x\nSCOPE: `src/app.py` | OUT: docs\nDONE WHEN: exit 0.\n", encoding="utf-8")
+        out_file = tmp / "handoff.json"
+
+        # Refuses premature handoff (repeats < 2 or usage < 90)
+        ref1 = run_cli("handoff.py", "pack", "--repo", str(repo), "--spec", str(spec), "--out", str(out_file),
+                       "--reason", "stuck-loop", "--repeats", "1")
+        ref2 = run_cli("handoff.py", "pack", "--repo", str(repo), "--spec", str(spec), "--out", str(out_file),
+                       "--reason", "real-limit", "--usage-pct", "50")
+        check(ref1.returncode == 2 and ref2.returncode == 2 and not out_file.exists(),
+              "handoff pack refuses repeats < 2 and usage-pct < 90")
+
+        # Accepts real stuck-loop (--repeats 2)
+        fail_log = tmp / "fail.log"
+        fail_log.write_text("AssertionError: expected 2 got 3\n", encoding="utf-8")
+        ok = run_cli("handoff.py", "pack", "--repo", str(repo), "--spec", str(spec), "--out", str(out_file),
+                     "--reason", "stuck-loop", "--repeats", "2", "--failing-output", str(fail_log))
+        check(ok.returncode == 0 and out_file.is_file(), "handoff pack writes handoff JSON on repeats >= 2")
+        packed = json.loads(out_file.read_text(encoding="utf-8"))
+        for key in ("head_sha", "branch", "changed_files", "reason", "failing_output_tail", "next_step"):
+            check(key in packed, f"handoff JSON has {key}")
+
+
+def test_drift_precheck():
+    with tempfile.TemporaryDirectory() as t:
+        tmp = Path(t).resolve()
+        repo = init_repo(tmp / "repo")
+        (repo / "docs" / "architecture").mkdir(parents=True)
+        (repo / "apps" / "web" / "src").mkdir(parents=True)
+        (repo / "apps" / "web" / "src" / "page.tsx").write_text("export default 1;\n", encoding="utf-8")
+        # Living spec with alive paths AND all the false-positive patterns that MUST be ignored
+        (repo / "docs" / "architecture" / "spec.md").write_text(
+            "# Living Spec\n\n"
+            "Alive paths: `src/app.py` and `src/page.tsx`.\n"
+            "Abbreviations to ignore: CF/P.IVA, c.2/c.3, AV.1/AV.2/AV.4, A.1/A.2, AV.1/AV.2, SOS/AV.6, RAL/13.5.\n"
+            "Zip XML to ignore: `xl/workbook.xml`, `word/document.xml`.\n"
+            "Templates to ignore: `data/addizionali/regionali-YYYY.json`, `data/addizionali/comunali-YYYY.json`, `logs/out-MM-DD.log`.\n",
+            encoding="utf-8",
+        )
+        # Excluded files that must never trigger signals
+        (repo / "docs" / "architecture" / "archivio").mkdir(parents=True)
+        (repo / "docs" / "architecture" / "archivio" / "old.md").write_text("Dead `src/gone_forever.py`.\n", encoding="utf-8")
+        (repo / "docs" / "architecture" / "review-v1.md").write_text("Dead `src/also_gone.py`.\n", encoding="utf-8")
+        git(repo, "add", ".")
+        git(repo, "commit", "-m", "add living spec")
+
+        r_clean = run_cli("drift_precheck.py", str(repo), "--json")
+        res_clean = json.loads(r_clean.stdout)
+        check(r_clean.returncode == 1 and not res_clean["signals"],
+              f"drift_precheck skips (exit 1) and ignores abbreviations/xl-xml/YYYY templates ({res_clean['signals']})")
+
+        # Now introduce a real dead path and broken markdown link
+        (repo / "docs" / "architecture" / "spec.md").write_text(
+            "# Living Spec\n\n"
+            "Real dead path: `src/deleted_module.py`.\n"
+            "Broken link: [missing](./does_not_exist.md).\n",
+            encoding="utf-8",
+        )
+        r_dirty = run_cli("drift_precheck.py", str(repo), "--json")
+        res_dirty = json.loads(r_dirty.stdout)
+        kinds = {s["kind"] for s in res_dirty["signals"]}
+        details = {s["detail"] for s in res_dirty["signals"]}
+        check(r_dirty.returncode == 0 and {"dead-path", "broken-link"}.issubset(kinds) and "src/deleted_module.py" in details,
+              f"drift_precheck exits 0 and catches real dead-path + broken-link ({res_dirty['signals']})")
+
+
+def test_record_outcome():
+    with tempfile.TemporaryDirectory() as t:
+        tmp = Path(t).resolve()
+        repo = init_repo(tmp / "repo")
+        out_jsonl = tmp / "outcomes.jsonl"
+        lessons_dir = tmp / "lessons"
+        env = {
+            "KIT_ORCA_OUTCOMES": str(out_jsonl),
+            "KIT_LESSONS_DIR": str(lessons_dir),
+            "CLAUDE_CONFIG_DIR": str(tmp / "claude_cfg"),
+        }
+
+        r1 = run_cli("record_outcome.py", "--verdict", "pass", "--repo", str(repo), "--item", "i-1",
+                     "--role", "verifier", "--agent", "antigravity", "--model", "gemini-4-neon-medium",
+                     "--effort", "medium", "--cost-usd", "0.42", "--json", env=env)
+        check(r1.returncode == 0 and out_jsonl.is_file(), "record_outcome appends pass entry")
+
+        # 1st defect sighting: below threshold
+        r2 = run_cli("record_outcome.py", "--verdict", "fail", "--repo", str(repo), "--item", "i-2",
+                     "--defect", "Forgot to run pre_verify_gate before verifier", "--defect-key", "orca-pre-verify",
+                     "--log-lesson", "--json", env=env)
+        j2 = json.loads(r2.stdout)
+        check(r2.returncode == 0 and j2["repeats"] == 1 and not j2["lesson"]["logged"],
+              "record_outcome waits for repeat threshold before logging lesson")
+
+        # 2nd defect sighting: reaches threshold and calls lessons.py
+        r3 = run_cli("record_outcome.py", "--verdict", "fail", "--repo", str(repo), "--item", "i-3",
+                     "--defect", "Forgot to run pre_verify_gate before verifier", "--defect-key", "orca-pre-verify",
+                     "--log-lesson", "--json", env=env)
+        j3 = json.loads(r3.stdout)
+        check(r3.returncode == 0 and j3["repeats"] == 2 and j3["lesson"]["logged"],
+              f"record_outcome logs repeated defect via lessons.py ({j3['lesson']})")
+
+        rows = [json.loads(ln) for ln in out_jsonl.read_text(encoding="utf-8").splitlines() if ln.strip()]
+        check(len(rows) == 3 and [r["verdict"] for r in rows] == ["pass", "fail", "fail"],
+              "outcomes JSONL contains all 3 recorded rows")
+
+        bad = run_cli("record_outcome.py", "--verdict", "bogus", env=env)
+        check(bad.returncode != 0, "record_outcome rejects invalid verdict")
+
+
+if __name__ == "__main__":
+    if shutil.which("git") is None:
+        print("skip: no git")
+        sys.exit(0)
+    test_profiles()
+    test_spec_gate()
+    test_goldfish()
+    test_pre_verify_gate()
+    test_pitfalls()
+    test_handoff()
+    test_drift_precheck()
+    test_record_outcome()
+    print(f"\n{'FAILED: ' + str(len(FAILS)) if FAILS else 'all passed'}")
+    sys.exit(1 if FAILS else 0)

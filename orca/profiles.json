@@ -1,0 +1,25 @@
+{
+  "default": "claude-default",
+  "roles": ["coder_default", "coder_heavy", "goldfish_critic", "goldfish_lead", "verifier"],
+  "presets": {
+    "claude-default": {
+      "coder_default": {"agent": "claude", "model": "sonnet", "effort": "medium"},
+      "coder_heavy": {"agent": "claude", "model": "opus", "effort": "medium"},
+      "goldfish_critic": {"agent": "antigravity", "model": "gemini-4-neon-medium", "effort": "medium",
+                          "fallback": {"agent": "claude", "model": "sonnet", "effort": "medium"}},
+      "goldfish_lead": {"agent": "antigravity", "model": "gemini-4-neon-medium", "effort": "medium",
+                        "fallback": {"agent": "claude", "model": "sonnet", "effort": "medium"}},
+      "verifier": {"agent": "claude", "model": "opus", "effort": "medium"}
+    },
+    "neon-verifier": {
+      "extends": "claude-default",
+      "verifier": {"agent": "antigravity", "model": "gemini-4-neon-medium", "effort": "medium"}
+    },
+    "all-gemini": {
+      "extends": "claude-default",
+      "coder_default": {"agent": "antigravity", "model": "gemini-4-neon-medium", "effort": "medium"},
+      "coder_heavy": {"agent": "antigravity", "model": "gemini-4-neon-medium", "effort": "medium"},
+      "verifier": {"agent": "antigravity", "model": "gemini-4-neon-medium", "effort": "medium"}
+    }
+  }
+}

@@ -29,12 +29,16 @@ install_bot_skills() {
   done
 }
 [ -n "$DRY" ] && { echo "agents -> ~/.claude/agents; studio -> $S/.claude/skills, $S/CLAUDE.md, $S/repos.md; state -> $D"
+  echo "profiles.json -> $D/profiles.json"
+  for s in "$HERE"/scripts/*.sh "$HERE"/scripts/*.py; do [ -f "$s" ] && echo "script $(basename "$s") -> $D/bin/$(basename "$s")"; done
   install_bot_skills; exit 0; }
 mkdir -p "$HOME/.claude/agents" "$D/bin" "$S/.claude/skills"
 cp "$HERE"/agents/*.md "$HOME/.claude/agents/"
 # The designer moved into the kit plugin as kit:designer: remove the old copy this script put there.
 A="$HOME/.claude/agents/designer.md"; [ -f "$A" ] && grep -q "dispatched for one page" "$A" && rm "$A"
 cp "$HERE"/scripts/*.sh "$D/bin/" && chmod +x "$D"/bin/*.sh
+cp "$HERE"/scripts/*.py "$D/bin/" && chmod +x "$D"/bin/*.py
+cp "$HERE/profiles.json" "$D/profiles.json"
 cp -R "$HERE"/studio/skills/. "$S/.claude/skills/"; cp "$HERE/studio/CLAUDE.md" "$S/CLAUDE.md"
 # Each Orca project's GitHub slug, for Studio's `gh -R` (Studio guesses wrong owners otherwise).
 { echo "# Projects and their GitHub repos (written by orca/install.sh; re-run it after adding one)"; echo
