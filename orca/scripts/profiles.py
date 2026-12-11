@@ -8,11 +8,18 @@ picks another preset, or overrides single roles, in its own gitignored kit.json:
 
     {"orca": {"profile": "neon-verifier", "models": {"coder_default": {"model": "opus"}}}}
 
+The verifier alone is also switched per project in its untracked CLAUDE.local.md, like the DeepSeek
+coder: `outside_verifier.py on` writes a kit-verifier block naming a preset, and this project's
+verifier comes from that preset. Precedence for the verifier: --profile, kit.json orca.models.verifier,
+the CLAUDE.local.md switch, kit.json orca.profile, the default. An entry may carry `by_risk`
+({"medium": {"model": ...}}): `--risk` picks that variant (gemini-4-neon-high for medium or high).
+
 kit.json is read from the checkout (`.claude/kit.json`, else `kit.json`), else from its main
 checkout, as the kit's hooks do. An unknown preset or role exits 2 with the names that exist.
 
     python3 profiles.py --role verifier --repo .            -> --agent claude --model opus --effort medium
     python3 profiles.py --role verifier --repo . --json     -> the resolved entry, with fallback and source
+    python3 profiles.py --role verifier --repo . --risk high -> the verifier for a high-risk change
     python3 profiles.py --list                              -> presets and roles
 
 Standard library only; no network, no tokens.
@@ -29,6 +36,9 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 KIT_JSON = (".claude/kit.json", "kit.json")
 ANTIGRAVITY_AGENTS = ("antigravity", "agy")
+RISKS = ("low", "medium", "high")
+SWITCH_START, SWITCH_END, SWITCH_DEFAULT = "<!-- kit-verifier:start -->", "<!-- kit-verifier:end -->", "neon-verifier"
+SWITCH_PROFILE = re.compile(r"^kit-verifier-profile:\s*([\w.-]+)\s*$", re.M)
 THIRD_PARTY_MODEL = re.compile(r"^(?:claude|gpt|sonnet|opus|haiku)(?:[-_.]|\b)", re.I)
 
 
@@ -51,6 +61,27 @@ def validate_entry(entry, context=""):
     fb = entry.get("fallback")
     if isinstance(fb, dict):
         validate_entry(fb, f"{context} fallback" if context else "fallback")
+    for risk, over in (entry.get("by_risk") or {}).items():
+        if risk not in RISKS or not isinstance(over, dict):
+            raise ProfileError(f"{where}by_risk names `{risk}` (risks: {', '.join(RISKS)})")
+        validate_entry({**{k: v for k, v in entry.items() if k != "by_risk"}, **over}, f"{context} by_risk.{risk}")
+
+
+def normalize_agent(agent):
+    a = str(agent or "").strip().lower()
+    return "antigravity" if a == "agy" else a
+
+
+def apply_risk(entry, risk):
+    """`entry` with its by_risk variant for `risk` laid over it (fallback kept)."""
+    over = (entry.get("by_risk") or {}).get(risk) if risk else None
+    if risk and risk not in RISKS:
+        raise ProfileError(f"unknown risk `{risk}` (risks: {', '.join(RISKS)})")
+    if isinstance(over, dict):
+        entry.update(over)
+    if risk:
+        entry["risk"] = risk
+    return entry
 
 
 def profiles_file():
@@ -108,6 +139,25 @@ def kit_config(repo):
     return {}, None
 
 
+def switched_profile(repo):
+    """The preset the kit-verifier block of the project's CLAUDE.local.md names (the checkout's,
+    else its main checkout's), else None."""
+    if not repo:
+        return None
+    repo = Path(repo).resolve()
+    main = main_checkout(repo)
+    for root in [repo] + ([main.resolve()] if main and main.resolve() != repo else []):
+        try:
+            text = (root / "CLAUDE.local.md").read_text(encoding="utf-8")
+        except OSError:
+            continue
+        block = re.search(re.escape(SWITCH_START) + r"(.*?)" + re.escape(SWITCH_END), text, re.S)
+        if block:
+            m = SWITCH_PROFILE.search(block.group(1))
+            return m.group(1) if m else SWITCH_DEFAULT
+    return None
+
+
 def preset(data, name, seen=()):
     """The preset `name` with its `extends` chain applied, role -> entry."""
     presets = data["presets"]
@@ -125,9 +175,10 @@ def preset(data, name, seen=()):
     return out
 
 
-def resolve(role, repo=None, profile=None, profiles_path=None):
+def resolve(role, repo=None, profile=None, profiles_path=None, risk=None):
     """The entry for `role`: agent, model, effort, maybe fallback and command, plus `profile` and
-    `source` (where the choice came from). Raises ProfileError on an unknown profile or role."""
+    `source` (where the choice came from), with its `risk` variant applied. Raises ProfileError on
+    an unknown profile, role or risk."""
     data = load_profiles(profiles_path)
     roles = data["roles"]
     if role not in roles:
@@ -136,13 +187,18 @@ def resolve(role, repo=None, profile=None, profiles_path=None):
     orca = config.get("orca") if isinstance(config.get("orca"), dict) else {}
     name = profile or orca.get("profile") or data.get("default") or "claude-default"
     source = "--profile" if profile else (f"{cfg_path} orca.profile" if orca.get("profile") else "default")
-    table = preset(data, name)
     models = orca.get("models") if isinstance(orca.get("models"), dict) else {}
+    switched = switched_profile(repo) if role == "verifier" and not profile and "verifier" not in models else None
+    if switched:
+        name, source = switched, "CLAUDE.local.md kit-verifier"
+    table = preset(data, name)
     for key in models:
         if key not in roles:
             raise ProfileError(f"{cfg_path}: orca.models names unknown role `{key}` (roles: {', '.join(roles)})")
     entry = dict(table.get(role) or {})
     over = models.get(role)
+    if isinstance(over, (str, dict)) and over:
+        entry.pop("by_risk", None)
     if isinstance(over, str):
         over = {"model": over}
     if isinstance(over, dict) and over:
@@ -152,6 +208,7 @@ def resolve(role, repo=None, profile=None, profiles_path=None):
     if missing:
         raise ProfileError(f"profile `{name}` gives role `{role}` no {', '.join(missing)}")
     validate_entry(entry, f"{source} ({role})")
+    apply_risk(entry, risk)
     entry["role"], entry["profile"], entry["source"] = role, name, source
     return entry
 
@@ -165,6 +222,7 @@ def main(argv=None):
     ap.add_argument("--role")
     ap.add_argument("--repo", default=None, help="the target project's checkout (reads its kit.json)")
     ap.add_argument("--profile", default=None, help="a preset name, over kit.json's")
+    ap.add_argument("--risk", choices=RISKS, default=None, help="the change's risk, for a by_risk variant")
     ap.add_argument("--json", action="store_true")
     ap.add_argument("--list", action="store_true", help="list presets and roles")
     args = ap.parse_args(argv)
@@ -186,7 +244,7 @@ def main(argv=None):
         if not args.role:
             print("profiles: --role is required (or --list)", file=sys.stderr)
             return 2
-        entry = resolve(args.role, args.repo, args.profile)
+        entry = resolve(args.role, args.repo, args.profile, risk=args.risk)
     except ProfileError as e:
         print(f"profiles: {e}", file=sys.stderr)
         return 2

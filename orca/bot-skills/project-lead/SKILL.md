@@ -78,9 +78,18 @@ Orca workflow scripts live in `~/.local/share/claude-kit/bin/` beside `~/.local/
   `python3 ~/.local/share/claude-kit/bin/pre_verify_gate.py --repo <worktree> --spec .kit/specs/<item>.md --pr <n>`.
   If it exits `1`, bounce the printed reasons directly back to the coder without spending verifier tokens.
 - Medium or high risk gets a verifier worker in a fresh context (read-only, resolved via
-  `profiles.py --role verifier --repo <project>`) before it reaches the owner. Require a
-  `SPEC DRIFT:` line in the verifier's brief so it reports any mismatch between the living spec and
-  the diff. A FAIL goes back to the same worker.
+  `profiles.py --role verifier --repo <project> --risk <low|medium|high>`) before it reaches the
+  owner. Require a `SPEC DRIFT:` line in the verifier's brief so it reports any mismatch between the
+  living spec and the diff. A FAIL goes back to the same worker.
+- **Outside verifier** (a kit-verifier block in the project's CLAUDE.local.md, switched with
+  `python3 ~/.local/share/claude-kit/bin/outside_verifier.py on|off|status --repo <project>`): write
+  the spec with `outside_verifier.py brief --item <n> --risk <r> --base <ref> --pr <n> --intent-file <f>`
+  and start it with `worker_launch.py --role verifier --risk <r> ...` (Gemini 4 Neon on Antigravity:
+  neon-high for medium or high risk, neon-medium otherwise; only Gemini there). It reads the diff,
+  runs cheap targeted checks, never the full gate or e2e. The launcher starts kit:verifier instead
+  when the quota is spent or Antigravity is missing or fails to start; with no report in 45 minutes,
+  stop that worker and relaunch with `--fallback "no report in 45 minutes"`. Either way tell the
+  owner the verdict came from the fallback.
 - **Record every verdict**: call
   `python3 ~/.local/share/claude-kit/bin/record_outcome.py --repo <project> --item <item> --verdict <pass|fail|cannot_verify> --role <role> --agent <agent> --model <model> --effort <effort> [--defect "..." --log-lesson]`.
 - **No virtual budgets**: never fail, block, pause, or stop a productive worker over a virtual
