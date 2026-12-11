@@ -79,5 +79,16 @@ on the 1st and 15th (`routines/learn.md`, ledger only).
   dollar or tool-count budgets) and `pack` for real stuck loops (`--repeats 2`) or 90% weekly limits.
 - `drift_precheck.py`: zero-token precheck for `routines/drift-audit.md` (dead spec->code paths,
   broken links, code without spec updates, stale specs).
+- `outside_verifier.py` + `roles/readonly-verifier.md`: a verifier outside Claude Code, per
+  project. `on`/`off`/`status` write or remove a kit-verifier block in the project's untracked
+  CLAUDE.local.md (like `kit-coder` for the DeepSeek coder); profiles.py then takes the verifier from
+  that block's preset (`neon-verifier`: Gemini 4 Neon on Antigravity, `gemini-4-neon-high` for medium
+  or high risk via `by_risk`, `gemini-4-neon-medium` otherwise, Claude Opus as `fallback`). `brief`
+  writes the verifier's spec; `check` is the 0-token readiness (`agy usage`: exit 10 quota spent, 14
+  missing or signed out); `run` is one headless review with Antigravity permission rules that deny
+  every file write, git and gh writes, installs and full test commands, recording time, tokens and
+  quota in `verifier-ledger.jsonl`. The role is read-only and runs no full gate and no e2e.
+  `worker_launch.py --risk` picks the model and falls back to the Claude verifier on its own when
+  the check fails or the Antigravity worker does not start; `--fallback <reason>` forces it.
 - `record_outcome.py`: appends worker verdicts (`pass`, `fail`, `cannot_verify`) to
   `~/.local/share/claude-kit/orca-outcomes.jsonl` and optionally logs repeated defects via `lessons.py`.

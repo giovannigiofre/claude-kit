@@ -28,6 +28,7 @@ sys.path.insert(0, str(SCRIPTS))
 
 import drift_precheck  # noqa: E402
 import goldfish  # noqa: E402
+import outside_verifier  # noqa: E402
 import handoff  # noqa: E402
 import pitfalls  # noqa: E402
 import pre_verify_gate  # noqa: E402
@@ -666,6 +667,184 @@ def test_pitfalls_compact():
               "multi-section compact is idempotent with zero duplicated headings")
 
 
+class FakeRun:
+    """A subprocess.run stand-in: answers by the command's first words, records every call."""
+
+    def __init__(self, answers):
+        self.answers, self.calls = answers, []
+
+    def __call__(self, cmd, **kw):
+        self.calls.append(cmd)
+        for prefix, (code, out, err) in self.answers.items():
+            if " ".join(cmd).startswith(prefix):
+                return subprocess.CompletedProcess(cmd, code, out, err)
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+
+USAGE_OK = ("Gemini Models\tWeekly Limit Remaining\t26%\t2026-12-15T22:07:28Z\n"
+            "Gemini Models\tFive Hour Limit Remaining\t100%\t2026-12-11T13:19:52Z\n"
+            "Claude and GPT models\tWeekly Limit Remaining\t3%\t2026-12-16T13:42:21Z\n")
+USAGE_SPENT = USAGE_OK.replace("\t26%", "\t0%")
+
+
+def test_outside_verifier():
+    data = profiles.load_profiles(ROOT / "orca" / "profiles.json")
+    # by_risk: Neon high for medium or high risk, medium otherwise; fallback is Claude Opus
+    for risk, model in (("low", "gemini-4-neon-medium"), ("medium", "gemini-4-neon-high"), ("high", "gemini-4-neon-high")):
+        e = profiles.resolve("verifier", profile="neon-verifier", risk=risk)
+        check(e["agent"] == "antigravity" and e["model"] == model and e["risk"] == risk,
+              f"neon-verifier at {risk} risk -> {model} ({e['model']})")
+    e = profiles.resolve("verifier", profile="neon-verifier")
+    check(e["model"] == "gemini-4-neon-medium" and e["fallback"]["agent"] == "claude",
+          "neon-verifier without --risk -> neon-medium, fallback claude")
+    check(profiles.resolve("verifier", risk="high")["model"] == "opus", "claude-default ignores risk (no by_risk)")
+    try:
+        profiles.validate_entry({"agent": "antigravity", "model": "gemini-4-neon-medium",
+                                 "by_risk": {"high": {"model": "claude-opus-5-5"}}})
+        check(False, "by_risk with a Claude model on Antigravity is rejected")
+    except profiles.ProfileError:
+        check(True, "by_risk with a Claude model on Antigravity is rejected")
+    try:
+        profiles.validate_entry({"agent": "antigravity", "model": "gemini-4-neon-medium", "by_risk": {"huge": {}}})
+        check(False, "by_risk with an unknown risk is rejected")
+    except profiles.ProfileError:
+        check(True, "by_risk with an unknown risk is rejected")
+    check(set(data["presets"]["neon-verifier"]["verifier"]["by_risk"]) == {"medium", "high"},
+          "profiles.json neon-verifier names medium and high")
+
+    with tempfile.TemporaryDirectory() as t:
+        tmp = Path(t).resolve()
+        repo = init_repo(tmp / "repo")
+        (repo / "CLAUDE.local.md").write_text("# Local facts\n\n- keep me\n", encoding="utf-8")
+        wt = tmp / "wt"
+        git(repo, "worktree", "add", "-q", "--detach", str(wt))
+
+        r = run_cli("outside_verifier.py", "status", "--repo", str(repo))
+        check(r.returncode == 0 and r.stdout.startswith("off"), f"status off by default ({r.stdout.strip()})")
+        r = run_cli("outside_verifier.py", "on", "--repo", str(wt))
+        body = (repo / "CLAUDE.local.md").read_text(encoding="utf-8")
+        check(r.returncode == 0 and "keep me" in body and "kit-verifier-profile: neon-verifier" in body
+              and "gemini-4-neon-high" in body and "never the full gate or e2e" in body,
+              "on (from a worktree) writes the block into the main checkout's CLAUDE.local.md, keeping the rest")
+        run_cli("outside_verifier.py", "on", "--repo", str(repo))
+        check((repo / "CLAUDE.local.md").read_text(encoding="utf-8").count("kit-verifier:start") == 1, "on twice keeps one block")
+        e = profiles.resolve("verifier", str(wt), risk="medium")
+        check(e["agent"] == "antigravity" and e["model"] == "gemini-4-neon-high" and "CLAUDE.local.md" in e["source"],
+              f"switched on: the worktree's verifier is Neon high at medium risk ({e['source']})")
+        check(profiles.resolve("coder_default", str(repo))["agent"] == "claude", "the switch moves only the verifier")
+        r = run_cli("outside_verifier.py", "status", "--repo", str(repo))
+        check(r.stdout.startswith("on (neon-verifier)") and "high antigravity/gemini-4-neon-high" in r.stdout,
+              f"status on shows models by risk ({r.stdout.strip()})")
+        (repo / "kit.json").write_text(json.dumps({"orca": {"models": {"verifier": {"agent": "claude", "model": "sonnet"}}}}),
+                                       encoding="utf-8")
+        check(profiles.resolve("verifier", str(repo))["model"] == "sonnet", "kit.json orca.models.verifier beats the switch")
+        (repo / "kit.json").unlink()
+        check(profiles.resolve("verifier", str(repo), profile="claude-default")["model"] == "opus", "--profile beats the switch")
+        r = run_cli("outside_verifier.py", "off", "--repo", str(repo))
+        body = (repo / "CLAUDE.local.md").read_text(encoding="utf-8")
+        check(r.returncode == 0 and "kit-verifier" not in body and "keep me" in body, "off removes only the block")
+        check(profiles.resolve("verifier", str(repo))["agent"] == "claude", "switched off: kit:verifier again")
+
+        # readiness
+        neon = profiles.resolve("verifier", profile="neon-verifier")
+        has = lambda name: "/usr/bin/" + name  # noqa: E731
+        code, why = outside_verifier.check(neon, runner=FakeRun({"agy usage": (0, USAGE_OK, "")}), which=has)
+        check(code == 0 and "26%" in why, f"check ready with 26% left ({why})")
+        code, why = outside_verifier.check(neon, runner=FakeRun({"agy usage": (0, USAGE_SPENT, "")}), which=has)
+        check(code == 10 and "weekly 0%" in why, f"check exits 10 on spent Gemini quota ({why})")
+        code, _ = outside_verifier.check(neon, runner=FakeRun({"agy usage": (1, "", "not signed in")}), which=has)
+        check(code == 14, "check exits 14 when agy usage fails")
+        code, _ = outside_verifier.check(neon, which=lambda n: None)
+        check(code == 14, "check exits 14 without agy")
+
+        # brief
+        intent = tmp / "intent.md"
+        intent.write_text("Mask emails in traces. DONE WHEN: a test shows a masked email.", encoding="utf-8")
+        r = run_cli("outside_verifier.py", "brief", "--item", "7", "--risk", "high", "--base", "origin/main",
+                    "--intent-file", str(intent), "--pr", "12", "--profile", "neon-verifier", "--fallback", "quota spent")
+        check(r.returncode == 0 and r.stdout.startswith("FALLBACK: quota spent") and "gemini-4-neon-high" in r.stdout
+              and "no full gate" in r.stdout and "readonly-verifier.md" in r.stdout and "Mask emails" in r.stdout,
+              "brief carries FALLBACK, risk model, limits, role file and intent")
+
+        # headless run: read-only rules, verdict, ledger, fallback on no verdict
+        check("write_file(/)" in outside_verifier.READONLY_SETTINGS["permissions"]["deny"]
+              and "command(git push)" in outside_verifier.READONLY_SETTINGS["permissions"]["deny"],
+              "run's permission rules deny file writes and git push")
+        os.environ["KIT_CODER_HOME"] = str(tmp / "state")
+        old_ledger = outside_verifier.LEDGER
+        outside_verifier.LEDGER = tmp / "state" / "verifier-ledger.jsonl"
+        try:
+            args = argparse_ns(dir=str(repo), base="HEAD", risk="medium", intent_file=str(intent), item="7", pr="12",
+                               timeout=60, repo=None, profile="neon-verifier", min_pct=5.0)
+            report = ("VERDICT: FAIL\nREVIEWED: abc\nEVIDENCE: read\nPROBLEMS:\n1. a.py:3 - x - y - z\n"
+                      "2. b.py:4 - x - y - z\nQUESTIONS:\nNOT CHECKED:\nSPEC DRIFT: none\n")
+            fake = FakeRun({"agy usage": (0, USAGE_OK, ""),
+                            "agy -p": (0, json.dumps({"status": "SUCCESS", "response": report,
+                                                      "usage": {"input_tokens": 100, "output_tokens": 20}}), "")})
+            code = outside_verifier.run(args, runner=fake, which=has)
+            agy = [c for c in fake.calls if c[:2] == ["agy", "-p"]][0]
+            row = json.loads(outside_verifier.LEDGER.read_text(encoding="utf-8").splitlines()[-1])
+            check(code == 1 and "gemini-4-neon-high" in agy and "--settings" in agy and "--sandbox" in agy,
+                  "run: FAIL exits 1, Neon high at medium risk, sandboxed with read-only settings")
+            check(row["verdict"] == "FAIL" and row["problems"] == 2 and row["tokens_in"] == 100,
+                  f"run records verdict, problems and tokens ({row})")
+            fake2 = FakeRun({"agy usage": (0, USAGE_OK, ""), "agy -p": (1, "", "RESOURCE_EXHAUSTED: quota")})
+            check(outside_verifier.run(args, runner=fake2, which=has) == 10, "run exits 10 when the model hits its quota")
+            fake3 = FakeRun({"agy usage": (0, USAGE_SPENT, "")})
+            check(outside_verifier.run(args, runner=fake3, which=has) == 10
+                  and not any(c[:2] == ["agy", "-p"] for c in fake3.calls),
+                  "run with spent quota falls back before spending anything")
+        finally:
+            outside_verifier.LEDGER = old_ledger
+            os.environ.pop("KIT_CODER_HOME", None)
+
+        # goldfish's agy reviewer is read-only by permission rules (agy ignores --mode plan there)
+        cmd = goldfish.command_for({"agent": "antigravity", "model": "gemini-4-neon-medium", "effort": "medium"}, "P", 60)
+        check("--settings" in cmd and "write_file(/)" in cmd[cmd.index("--settings") + 1],
+              "goldfish's agy command carries the read-only permission rules")
+
+        # worker_launch: automatic fallback when Neon is not ready or does not start; forced fallback
+        spec = tmp / "spec.md"
+        spec.write_text("ITEM: 7\nverify this\n", encoding="utf-8")
+        base = dict(repo=str(repo), role="verifier", item="7", spec_file=str(spec), name=None, worktree=f"path:{repo}",
+                    task_title=None, base_branch=None, profile="neon-verifier", dry_run=False, risk="high", fallback=None)
+        ok_start = FakeRun({"orca orchestration worker-start": (0, "started", "")})
+        res = worker_launch.launch(argparse_ns(**base), runner=ok_start, checker=lambda e: (0, "ready"))
+        start = ok_start.calls[-1]
+        check(res["agent"] == "antigravity" and "gemini-4-neon-high" in start and not res["fallback_reason"],
+              "launch: Neon high for a high-risk change when ready")
+        runner = FakeRun({"orca orchestration worker-start": (0, "started", "")})
+        res = worker_launch.launch(argparse_ns(**base), runner=runner, checker=lambda e: (10, "Gemini quota spent"))
+        start = runner.calls[-1]
+        fb_spec = Path(start[start.index("--spec-file") + 1])
+        check(res["agent"] == "claude" and "opus" in start and "quota spent" in res["fallback_reason"]
+              and fb_spec.read_text(encoding="utf-8").startswith("FALLBACK:") and "verify this" in fb_spec.read_text(),
+              "launch: spent quota -> kit:verifier (claude/opus) with a FALLBACK spec")
+        flaky = FakeRun({"orca orchestration worker-start --environment local --item 7 --worktree "
+                         f"path:{repo} --agent antigravity": (1, "", "agent failed to start"),
+                         "orca orchestration worker-start": (0, "started", "")})
+        res = worker_launch.launch(argparse_ns(**base), runner=flaky, checker=lambda e: (0, "ready"))
+        starts = [c for c in flaky.calls if c[:3] == ["orca", "orchestration", "worker-start"]]
+        check(len(starts) == 2 and "antigravity" in starts[0] and "claude" in starts[1] and "did not start" in res["fallback_reason"],
+              "launch: a failed Antigravity start is retried once on the fallback")
+        forced = FakeRun({"orca orchestration worker-start": (0, "started", "")})
+        res = worker_launch.launch(argparse_ns(**dict(base, fallback="no report in 45 minutes")), runner=forced,
+                                   checker=lambda e: (0, "ready"))
+        check(res["agent"] == "claude" and res["fallback_reason"] == "no report in 45 minutes",
+              "launch --fallback starts the fallback at once")
+        try:
+            worker_launch.launch(argparse_ns(**dict(base, profile="claude-default", fallback="x")), runner=forced,
+                                 checker=lambda e: (0, "ready"))
+            check(False, "--fallback without a fallback entry is an error")
+        except RuntimeError:
+            check(True, "--fallback without a fallback entry is an error")
+
+
+def argparse_ns(**kw):
+    import argparse
+    return argparse.Namespace(**kw)
+
+
 def test_claude_under_90_precheck():
     script = SCRIPTS / "claude_under_90_precheck.sh"
     with tempfile.TemporaryDirectory() as t:
@@ -701,6 +880,7 @@ if __name__ == "__main__":
     test_record_outcome()
     test_worker_settings()
     test_worker_launch()
+    test_outside_verifier()
     test_claude_under_90_precheck()
     print(f"\n{'FAILED: ' + str(len(FAILS)) if FAILS else 'all passed'}")
     sys.exit(1 if FAILS else 0)

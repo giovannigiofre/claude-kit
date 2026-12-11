@@ -11,6 +11,7 @@ Pragmatic Tech Lead & Codebase Auditor, role goldfish_lead). profiles.py picks e
 
     agy / antigravity  agy -p <prompt> --mode plan --sandbox --disable-slash-commands
                            --json-schema <schema> --print-timeout <n>s --model <m> --effort <e>
+                           --settings <outside_verifier.READONLY_SETTINGS: no file writes, no git/gh writes>
     claude             claude -p <prompt> --permission-mode plan --json-schema <schema>
                            --output-format json --model <m> --effort <e>
     "command": [...]   a profile entry's own argv, with {prompt} {schema} {model} {effort} {timeout}
@@ -35,6 +36,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+import outside_verifier  # noqa: E402
 import profiles  # noqa: E402
 import spec_gate  # noqa: E402
 
@@ -97,8 +99,10 @@ def command_for(entry, prompt, timeout):
         return [re.sub(r"\{(prompt|schema|model|effort|timeout)\}", lambda m: subs[m.group(1)], str(a))
                 for a in entry["command"]]
     if agent in ("agy", "antigravity"):
+        # agy ignores --mode plan once slash commands are off (agy 1.5.26): the permission rules keep it read-only.
         return ["agy", "-p", prompt, "--mode", "plan", "--sandbox", "--disable-slash-commands", "--json-schema", schema,
-                "--print-timeout", f"{timeout}s", "--model", model, "--effort", effort]
+                "--print-timeout", f"{timeout}s", "--model", model, "--effort", effort,
+                "--settings", json.dumps(outside_verifier.READONLY_SETTINGS, separators=(",", ":"))]
     if agent == "claude":
         return ["claude", "-p", prompt, "--permission-mode", "plan", "--json-schema", schema, "--output-format", "json",
                 "--model", model, "--effort", effort]
