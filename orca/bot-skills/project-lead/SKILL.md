@@ -71,6 +71,7 @@ Orca workflow scripts live in `~/.local/share/claude-kit/bin/` beside `~/.local/
   Verification Checklist line or any other line on how to work. Under GOAL add `HARD CASES:` with the
   2 to 4 concrete inputs and expected results you foresee from reading the code (the input users
   really type, a second site of the same bug, what must stay unchanged), never a generic list.
+  When the work adds an interface, GOAL gives its exact shape (an object with `.inserted`, not "a report").
 - Pitfalls, `spec_gate.py`, Goldfish, `pre_verify_gate.py` and the verifier run the same for both arms.
 - Record every verdict with `--brief <arm>`. `brief_ab.py report --repo <project>` compares first-pass
   rate, fix rounds and cost per item; tell the owner when it names a difference, not before.
