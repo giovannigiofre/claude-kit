@@ -57,8 +57,8 @@ def in_paths(path, patterns):
 
 def scope_paths(spec_text):
     sections = spec_gate.parse_sections(spec_text)
-    ins = [t for t, _ in spec_gate.path_tokens(spec_gate.section(sections, "SCOPE"))]
-    outs = [t for t, _ in spec_gate.path_tokens(spec_gate.section(sections, "OUT"))]
+    ins = [t for t, _ in spec_gate.path_tokens(spec_gate.section(sections, "SCOPE"), scope=True)]
+    outs = [t for t, _ in spec_gate.path_tokens(spec_gate.section(sections, "OUT"), scope=True)]
     return ins, outs, sections
 
 

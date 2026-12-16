@@ -9,7 +9,9 @@ Covers:
   5. pitfalls.py (wrapped MEMORY.md parsing, stem/keyword ranking, --inject, audit buckets)
   6. handoff.py (advisory telemetry ALWAYS exits 0 on huge $/tool totals; pack gating on repeats/usage-pct)
   7. drift_precheck.py (ignores slash abbreviations, xl/workbook.xml, YYYY/MM/DD templates; catches real drift)
-  8. record_outcome.py (JSONL append, invalid verdict rejection, repeated-defect lessons.py bridge)
+  8. record_outcome.py (JSONL append, invalid verdict rejection, repeated-defect lessons.py bridge, --brief)
+  9. SCOPE/OUT naming root files (cli.py) and top folders (tests/) in spec_gate and pre_verify_gate
+ 10. brief_ab.py (off by default, stable hash split, custom arms, per-item report and its verdict rule)
 
 Run: python3 tests/test_orca_egm_sota.py
 """
@@ -686,6 +688,71 @@ def test_claude_under_90_precheck():
         check(run_with("import sys; sys.exit(1)").returncode == 1, "claude_under_90_precheck exits 1 on failing night.py")
 
 
+def test_root_files_in_scope():
+    """A SCOPE that lists files at the repo root (cli.py) and a top folder (tests/) is concrete, and
+    a diff of those files is inside it; in prose a dotted word is still not a path."""
+    toks = [t for t, _ in spec_gate.path_tokens("cli.py, `billing.py`, tests/ and docs/a.md", scope=True)]
+    check(sorted(toks) == ["billing.py", "cli.py", "docs/a.md", "tests/"], f"scope paths include root files ({toks})")
+    check([t for t, _ in spec_gate.path_tokens("e.g. v2.0, the rest", scope=True)] == [],
+          "scope mode ignores e.g. and version numbers")
+    check([t for t, _ in spec_gate.path_tokens("read cfg.port and Node.js docs")] == [],
+          "outside SCOPE a dotted word is not a path")
+    spec = ("GOAL: fix the billing rounding\nSCOPE: billing.py, tests/ | OUT: legacy.py\n"
+            "DONE WHEN: `pytest` exits 0\n")
+    res = spec_gate.check(spec, brief_problems=(lambda _t: [], "test"))
+    check(res["tier"] == "RED" and not any(p["code"] == "SCOPE_NOT_CONCRETE" for p in res["problems"]),
+          f"a RED spec scoping root files passes the concrete-SCOPE check ({res['problems']})")
+    ins, outs, _ = pre_verify_gate.scope_paths(spec)
+    check(pre_verify_gate.in_paths("billing.py", ins) and pre_verify_gate.in_paths("tests/test_b.py", ins),
+          f"root file and folder diffs are inside SCOPE ({ins})")
+    check(pre_verify_gate.in_paths("legacy.py", outs) and not pre_verify_gate.in_paths("app.py", ins),
+          f"OUT root file is caught, an unlisted root file is outside SCOPE ({outs})")
+
+
+def test_brief_ab():
+    import brief_ab
+    with tempfile.TemporaryDirectory() as t:
+        tmp = Path(t).resolve()
+        repo = init_repo(tmp / "repo")
+        r = run_cli("brief_ab.py", "arm", "--repo", str(repo), "--item", "7")
+        check(r.returncode == 0 and r.stdout.strip() == "full", "brief A/B off: every item gets the full brief")
+        (repo / "kit.json").write_text(json.dumps({"orca": {"briefAb": True}}), encoding="utf-8")
+        arms = [run_cli("brief_ab.py", "arm", "--repo", str(repo), "--item", str(i)).stdout.strip() for i in range(40)]
+        check(set(arms) == {"full", "lean"} and 10 <= arms.count("lean") <= 30, f"A/B on: items split ({arms.count('lean')}/40 lean)")
+        again = run_cli("brief_ab.py", "arm", "--repo", str(repo), "--item", "3").stdout.strip()
+        check(again == arms[3], "an item keeps its arm on a rerun")
+        (repo / "kit.json").write_text(json.dumps({"orca": {"briefAb": {"arms": ["full", "lean", "ex"]}}}), encoding="utf-8")
+        three = {run_cli("brief_ab.py", "arm", "--repo", str(repo), "--item", str(i)).stdout.strip() for i in range(30)}
+        check(three == {"full", "lean", "ex"}, f"custom arms from kit.json ({three})")
+
+        out = tmp / "outcomes.jsonl"
+        env = {"KIT_ORCA_OUTCOMES": str(out), "CLAUDE_CONFIG_DIR": str(tmp / "cfg")}
+        run_cli("record_outcome.py", "--verdict", "fail", "--repo", str(repo), "--item", "a1", "--brief", "lean",
+                "--cost-usd", "1.0", env=env)
+        run_cli("record_outcome.py", "--verdict", "pass", "--repo", str(repo), "--item", "a1", "--brief", "lean",
+                "--cost-usd", "0.5", env=env)
+        run_cli("record_outcome.py", "--verdict", "pass", "--repo", str(repo), "--item", "a2", "--brief", "full",
+                "--cost-usd", "2.0", env=env)
+        run_cli("record_outcome.py", "--verdict", "pass", "--repo", str(repo), "--item", "a3", env=env)  # no brief: ignored
+        rep = run_cli("brief_ab.py", "report", "--repo", str(repo), "--json", env=env)
+        j = json.loads(rep.stdout)
+        lean, full = j["arms"]["lean"], j["arms"]["full"]
+        check(lean["items"] == 1 and lean["first_pass"] == 0 and lean["passed"] == 1 and lean["fix_rounds"] == 1
+              and abs(lean["cost_per_item"] - 1.5) < 1e-9, f"report counts an item once, with its fix round and cost ({lean})")
+        check(full["items"] == 1 and full["first_pass"] == 1 and j["rows"] == 3, "rows without a brief are left out")
+        check(j["verdict"].startswith("no answer yet"), f"few items: no answer ({j['verdict']})")
+
+        mk = lambda fp, n, cost: {"items": n, "first_pass": fp, "first_pass_ci": brief_ab.wilson(fp, n), "cost_per_item": cost}
+        check("lean costs 50% less" in brief_ab.verdict({"full": mk(8, 10, 2.0), "lean": mk(8, 10, 1.0)}),
+              "equal quality, lean half the cost: lean named cheaper")
+        check("full passes" in brief_ab.verdict({"full": mk(19, 20, 1.0), "lean": mk(6, 20, 1.0)}),
+              "separated first-pass intervals: the better arm is named")
+        check(brief_ab.verdict({"full": mk(8, 10, 1.0), "lean": mk(7, 10, 0.95)}).startswith("no measurable"),
+              "overlapping quality and close cost: no call")
+        rec = json.loads(run_cli("record_outcome.py", "--verdict", "pass", "--item", "z", "--json", env=env).stdout)
+        check("brief" not in rec["entry"], "an outcome without --brief keeps the old row shape")
+
+
 if __name__ == "__main__":
     if shutil.which("git") is None:
         print("skip: no git")
@@ -702,5 +769,7 @@ if __name__ == "__main__":
     test_worker_settings()
     test_worker_launch()
     test_claude_under_90_precheck()
+    test_root_files_in_scope()
+    test_brief_ab()
     print(f"\n{'FAILED: ' + str(len(FAILS)) if FAILS else 'all passed'}")
     sys.exit(1 if FAILS else 0)

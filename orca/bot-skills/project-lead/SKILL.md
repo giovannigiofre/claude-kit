@@ -15,7 +15,7 @@ Orca workflow scripts live in `~/.local/share/claude-kit/bin/` beside `~/.local/
    - Every line of a spec applies to this work: no pasted sections or generic lists, conditional
      lines (migration, e2e, UI text) only when the work has them, always `SCOPE: <in> | OUT: <not
      now>` and an outside-judge `DONE WHEN`.
-   - Every coder spec (regardless of model) gets one line, never the list: "answer the Worker
+   - Every coder spec (regardless of model; under Brief A/B, `full` items only) gets one line, never the list: "answer the Worker
      Verification Checklist at `~/.local/share/claude-kit/main/plugins/kit/skills/lead/sonnet-checklist.md`
      in CHECKS; mark lines that do not apply n/a with a word why".
    - Every spec that ships a PR says: run the project's gate; open the PR; then run
@@ -62,6 +62,20 @@ Orca workflow scripts live in `~/.local/share/claude-kit/bin/` beside `~/.local/
      subagents should pass `model: "haiku"` (or `"sonnet"`).
    - Fan out only when the parts split cleanly.
 
+## Brief A/B (only when kit.json has `"orca": {"briefAb": true}`)
+
+- Before writing a coder spec: `python3 ~/.local/share/claude-kit/bin/brief_ab.py arm --repo <project> --item <item>`.
+  An item keeps its arm for good, fix rounds included.
+- `full`: the spec as above, unchanged.
+- `lean`: the same ITEM, OUTCOME, GOAL, `SCOPE | OUT`, DONE WHEN and ship lines, without the Worker
+  Verification Checklist line or any other line on how to work. Under GOAL add `HARD CASES:` with the
+  2 to 4 concrete inputs and expected results you foresee from reading the code (the input users
+  really type, a second site of the same bug, what must stay unchanged), never a generic list.
+  When the work adds an interface, GOAL gives its exact shape (an object with `.inserted`, not "a report").
+- Pitfalls, `spec_gate.py`, Goldfish, `pre_verify_gate.py` and the verifier run the same for both arms.
+- Record every verdict with `--brief <arm>`. `brief_ab.py report --repo <project>` compares first-pass
+  rate, fix rounds and cost per item; tell the owner when it names a difference, not before.
+
 ## Briefing for outcomes
 
 - Medium- or high-value specs follow "Outcome, depth and range" in the kit's `skills/lead/briefs.md`:
@@ -82,7 +96,7 @@ Orca workflow scripts live in `~/.local/share/claude-kit/bin/` beside `~/.local/
   `SPEC DRIFT:` line in the verifier's brief so it reports any mismatch between the living spec and
   the diff. A FAIL goes back to the same worker.
 - **Record every verdict**: call
-  `python3 ~/.local/share/claude-kit/bin/record_outcome.py --repo <project> --item <item> --verdict <pass|fail|cannot_verify> --role <role> --agent <agent> --model <model> --effort <effort> [--defect "..." --log-lesson]`.
+  `python3 ~/.local/share/claude-kit/bin/record_outcome.py --repo <project> --item <item> --verdict <pass|fail|cannot_verify> --role <role> --agent <agent> --model <model> --effort <effort> [--cost-usd <n>] [--brief <arm>] [--defect "..." --log-lesson]`.
 - **No virtual budgets**: never fail, block, pause, or stop a productive worker over a virtual
   dollar amount or tool-count cap (`handoff.py telemetry` is advisory only). Use
   `python3 ~/.local/share/claude-kit/bin/handoff.py pack ...` only after 2 repeated identical
