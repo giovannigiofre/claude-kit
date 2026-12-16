@@ -136,8 +136,8 @@ def main():
     check("1. Each requirement" not in briefs and "sonnet-checklist.md" in briefs,
           "briefs.md no longer holds the numbered checklist")
     lead = (REPO / "orca" / "bot-skills" / "project-lead" / "SKILL.md").read_text(encoding="utf-8")
-    check("sonnet-checklist.md" in lead and "six lines under" not in lead,
-          "project-lead points at the checklist file, not at a line range")
+    check("sonnet-checklist.md" not in lead and "six lines under" not in lead and "HARD CASES:" in lead,
+          "the Orca project lead briefs with HARD CASES, not the checklist (2026-12)")
     check("items.py lint" in lead, "project-lead checks its specs with items.py lint")
 
     print("brief lint: all checks passed" if not failed else f"brief lint: {failed} failures")

@@ -195,9 +195,8 @@ def test_skill_paths_resolve():
     check("~/.local/share/claude-kit/main/plugins/kit/hooks/scripts/pr_wait.py" in text,
           "the skill names pr_wait.py by its path in the kit checkout")
     check((KIT / "hooks" / "scripts" / "pr_wait.py").is_file(), "pr_wait.py is where the skill says")
-    check("~/.local/share/claude-kit/main/plugins/kit/skills/lead/sonnet-checklist.md" in text
-          and (KIT / "skills" / "lead" / "sonnet-checklist.md").is_file(),
-          "the Sonnet checklist is where the skill says")
+    check("sonnet-checklist.md" not in text and "HARD CASES:" in text,
+          "coder specs carry HARD CASES, not the Sonnet checklist")
     check("`skills/lead/briefs.md`" in text and (KIT / "skills" / "lead" / "briefs.md").is_file(),
           "briefs.md is where the skill says")
     learn = (KIT / "skills" / "learn" / "SKILL.md").read_text()
