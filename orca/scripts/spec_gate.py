@@ -133,19 +133,33 @@ PATH_TICK = re.compile(r"`([^`\s]+)`")
 STATE_DIRS = (".kit/", ".claude/", ".git/")
 
 
-def path_tokens(text):
+SCOPE_WORD = re.compile(r"(?<![\w/~$:.@-])([A-Za-z0-9_@+-][\w@+.-]*\.[A-Za-z][A-Za-z0-9]{0,7}|[A-Za-z0-9_@+.-]+/)(?![\w/.-])")
+ROOT_FILE = re.compile(r"^[A-Za-z0-9_@+-][\w@+.-]*\.[A-Za-z][A-Za-z0-9]{0,7}$|^[A-Za-z0-9_@+.-]+/$")
+NOT_FILES = {"e.g", "i.e", "etc", "vs"}
+
+
+def path_tokens(text, scope=False):
     """[(token, line)] of repo-relative paths in `text`: in backticks or bare with a slash, a file
     extension, a trailing slash or a glob. URLs, ~/ and absolute paths, placeholders (<id>, $D, {x})
-    and origin/<branch> refs are not paths."""
+    and origin/<branch> refs are not paths. With scope=True (the text of a SCOPE or OUT line, which
+    lists paths) a file at the repo root (`cli.py`) and a top folder (`tests/`) count too: elsewhere
+    a slashless word with a dot (`cfg.port`, `Node.js`) is prose, not a path."""
     out, seen = [], set()
     for line in (text or "").splitlines():
         cands = [(m.group(1), True) for m in PATH_TICK.finditer(line)]
         bare_line = PATH_TICK.sub(" ", line)
         cands += [(m.group(1), False) for m in PATH_BARE.finditer(bare_line)]
+        if scope:
+            cands += [(m.group(1), False) for m in SCOPE_WORD.finditer(bare_line)]
         for tok, ticked in cands:
             tok = tok.rstrip(".,;:)'\"").lstrip("(")
             if tok.startswith("./"):
                 tok = tok[2:]
+            if scope and "/" not in tok.rstrip("/") and ROOT_FILE.match(tok) and tok.lower() not in NOT_FILES:
+                if (tok, line) not in seen:
+                    seen.add((tok, line))
+                    out.append((tok, line))
+                continue
             if not tok or "/" not in tok or tok.startswith(("/", "~", "-", "origin/", "http", "$")):
                 continue
             if "://" in tok or re.search(r"[<>{}$=|\\]", tok) or ".." in tok.split("/") or not re.search(r"[A-Za-z]", tok):
@@ -227,7 +241,7 @@ def classify(sections):
     if red:
         return "RED", red
     yellow = sorted({m.group(0) for p in YELLOW for m in re.finditer(p, text)})
-    scope_paths = path_tokens(section(sections, "SCOPE"))
+    scope_paths = path_tokens(section(sections, "SCOPE"), scope=True)
     if len(scope_paths) >= 6:
         yellow.append(f"{len(scope_paths)} paths in SCOPE")
     if yellow:
@@ -277,7 +291,7 @@ def check(text, repo=None, brief_problems=None):
 
     tier, reasons = classify(sections)
     scope = section(sections, "SCOPE")
-    scope_paths = [t for t, _ in path_tokens(scope)]
+    scope_paths = [t for t, _ in path_tokens(scope, scope=True)]
     if tier in ("YELLOW", "RED") and not scope_paths:
         fail("SCOPE_NOT_CONCRETE", f"a {tier} spec needs concrete write boundaries in SCOPE (paths or globs)")
 

@@ -79,5 +79,9 @@ on the 1st and 15th (`routines/learn.md`, ledger only).
   dollar or tool-count budgets) and `pack` for real stuck loops (`--repeats 2`) or 90% weekly limits.
 - `drift_precheck.py`: zero-token precheck for `routines/drift-audit.md` (dead spec->code paths,
   broken links, code without spec updates, stale specs).
-- `record_outcome.py`: appends worker verdicts (`pass`, `fail`, `cannot_verify`) to
+- `brief_ab.py`: opt-in A/B of the coder brief (kit.json `orca.briefAb`): `arm` gives an item `full`
+  (today's spec) or `lean` (no checklist or process lines, the lead's concrete HARD CASES instead) by a
+  stable hash; `report` compares first-pass rate, fix rounds and cost per item from the outcomes ledger,
+  and names a difference only at 10+ items per arm.
+- `record_outcome.py`: appends worker verdicts (`pass`, `fail`, `cannot_verify`, with `--brief <arm>` under the A/B) to
   `~/.local/share/claude-kit/orca-outcomes.jsonl` and optionally logs repeated defects via `lessons.py`.

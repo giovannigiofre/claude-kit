@@ -4,7 +4,7 @@
     python3 record_outcome.py --verdict pass|fail|cannot_verify [--repo <path>] [--item <id>]
                               [--role <role>] [--agent <agent>] [--model <model>] [--effort <effort>]
                               [--cost-usd <amount>] [--defect "<note>"] [--defect-key <key>]
-                              [--log-lesson] [--min-repeats 2] [--json]
+                              [--log-lesson] [--min-repeats 2] [--brief <arm>] [--json]
 
 Outcomes are appended to `~/.local/share/claude-kit/orca-outcomes.jsonl` (override with
 `KIT_ORCA_OUTCOMES`). When `--log-lesson` is set with `--defect`, if the same defect key has been
@@ -83,7 +83,7 @@ def log_lesson(repo, defect_key, defect_text):
 
 def record(verdict, repo=".", item=None, role=None, agent=None, model=None, effort=None,
            cost_usd=None, defect=None, defect_key=None, should_log_lesson=False, min_repeats=2,
-           out_path=None):
+           out_path=None, brief=None):
     verdict = str(verdict or "").strip().lower()
     if verdict not in VERDICTS:
         raise ValueError(f"unknown verdict `{verdict}` (expected: {', '.join(VERDICTS)})")
@@ -104,6 +104,8 @@ def record(verdict, repo=".", item=None, role=None, agent=None, model=None, effo
         "defect": defect_clean or None,
         "defect_key": dkey,
     }
+    if brief:
+        entry["brief"] = str(brief).strip().lower()
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a", encoding="utf-8") as fh:
         fh.write(json.dumps(entry, separators=(",", ":")) + "\n")
@@ -135,6 +137,7 @@ def main(argv=None):
     ap.add_argument("--defect-key", help="optional stable key to group repeated defects")
     ap.add_argument("--log-lesson", action="store_true", help="log repeated defects to kit lessons.py")
     ap.add_argument("--min-repeats", type=int, default=2, help="repeat threshold for --log-lesson (default 2)")
+    ap.add_argument("--brief", help="the brief style the worker got (brief_ab.py arm), for the A/B report")
     ap.add_argument("--json", action="store_true")
     args = ap.parse_args(argv)
     try:
@@ -151,6 +154,7 @@ def main(argv=None):
             defect_key=args.defect_key,
             should_log_lesson=args.log_lesson,
             min_repeats=args.min_repeats,
+            brief=args.brief,
         )
     except (OSError, ValueError) as e:
         print(f"record_outcome: {e}", file=sys.stderr)

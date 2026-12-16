@@ -215,7 +215,9 @@ def sweep_checks():
         git(repo, "branch", "worktree-agent-old", "main", date=OLD)
         git(repo, "branch", "worktree-agent-wip", "unpushed", date=OLD)
         git(repo, "branch", "worktree-agent-new", "main")  # made just now: may be about to be used
-        me = subprocess.run(["ps", "-o", "lstart=", "-p", str(os.getpid())], capture_output=True, text=True).stdout
+        # worktrees.py reads ps in the C locale; a non-English locale (Wed 16 Dec) would never match
+        me = subprocess.run(["ps", "-o", "lstart=", "-p", str(os.getpid())], capture_output=True, text=True,
+                            env={**os.environ, "LC_ALL": "C"}).stdout
         git(repo, "worktree", "lock", "--reason", f"claude agent x (pid {os.getpid()} start {' '.join(me.split())})", str(live))
         git(repo, "worktree", "lock", "--reason", "claude agent y (pid 999999 start Mon Jan  1 00:00:00 2024)", str(dead))
         git(repo, "worktree", "lock", "--reason", f"agent z (pid {os.getpid()} start 2026-12-06T09:00Z)", str(odd))
