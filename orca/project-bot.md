@@ -12,7 +12,7 @@ the bot is for in a few lines, `## How I work`, `## Never`, and the project's hi
 How it runs work (spec-first `.kit/specs/<item>.md`, `pitfalls.py` `match`/`compact`, `spec_gate.py`,
 `goldfish.py`, model-agnostic role profiles via `profiles.py` where Antigravity always runs Gemini 4 Neon,
 `worker_launch.py` + `worker_settings.py`, `pre_verify_gate.py`, `handoff.py` without virtual-budget caps,
-`record_outcome.py`, `claude_under_90_precheck.sh`, PRs and `pr_wait.py`, the Worker Verification Checklist,
+`record_outcome.py`, `claude_under_90_precheck.sh`, PRs and `pr_wait.py`, coder specs with HARD CASES,
 verifiers, after a merge, workspace cleanup, overnight, lessons) lives in `bot-skills/project-lead/SKILL.md`,
 and headless Google Colab CPU/GPU/TPU operations live in `bot-skills/colab-operator/SKILL.md`.
 `sh orca/install.sh` copies `profiles.json`, `scripts/*.sh`, `scripts/*.py` into
