@@ -64,7 +64,6 @@ one whose file and state are both already gone loses its guard. The owner's pers
     "merge": "user",
     "parallel": 3,
     "budget": "none",
-    "compactWindow": 300000,
     "coordinator": "kit",
     "loops": [{"name": "tend-prs", "every": "10m", "run": "tend the threads' open PRs: failed CI, review comments, merge conflicts"}]
   }
@@ -163,8 +162,8 @@ one whose file and state are both already gone loses its guard. The owner's pers
   standing go-ahead to push; without it the coordinator asks once per session. `parallel`:
   threads working at once (default 3). `budget`: `{"items": N}` or `"none"`. `loops`: standing
   loops the coordinator schedules (session-only, they expire after 7 days). `compactWindow`:
-  the coordinator's auto-compaction window in tokens (default 300000, at least 100000; `false`
-  leaves Claude Code's own alone). See "The coordinator's compaction and cache" below.
+  opt-in auto-compaction window for the coordinator in tokens (at least 100000); unset, Claude
+  Code's own default ("auto") applies. See "The coordinator's compaction and cache" below.
   `coordinator`: `kit` (the default) or `orca`, for a project whose Orca bot coordinates: see
   "Orca mode" below.
 
@@ -505,15 +504,18 @@ origin file is gone.
 `compaction.py` does two jobs; the lead's side is in `skills/lead/context.md`.
 
 - **Session start.** On an interactive start of the coordinator (not after a compaction, not in a
-  subagent, not in `"mode": "light"`), the kit writes `autoCompactWindow` (`lead.compactWindow`,
-  default 300000) and `promptCacheTtl: "1h"` to the main checkout's `.claude/settings.local.json`.
+  subagent, not in `"mode": "light"`), the kit writes `promptCacheTtl: "1h"` to the main
+  checkout's `.claude/settings.local.json`, and `autoCompactWindow` only when kit.json sets
+  `lead.compactWindow`; otherwise Claude Code's own default ("auto", about 400K on a 1M-token
+  model) applies, and an `autoCompactWindow` of exactly 300000 there (the kit's old default) is
+  removed once.
   That file is kept out of git through `.git/info/exclude`. Each key is written only while no
   settings file (user, project, local) sets it, as a top-level key or, for the window, under
   `modelSettings`, and while no environment variable overrides it
   (`CLAUDE_CODE_AUTO_COMPACT_WINDOW`; `CLAUDE_CODE_PROMPT_CACHE_TTL`, `FORCE_PROMPT_CACHING_5M`).
   It applies from the next session. A plugin cannot ship settings, so the kit writes them this
-  way. The threads keep `autoCompactWindow: 200000` and `experimental: {cacheTtl: 1h}` from
-  their agent frontmatter.
+  way. The threads keep `experimental: {cacheTtl: 1h}` from their agent frontmatter and
+  Claude Code's own compaction window.
 - **PreCompact.** In a kit project's main session, every compaction first moves the board's
   `NOTE` lines (`NOTE (27 Nov): ...`, `NOTE 2026-11-27: ...`, never an item row) into
   `DECISIONS.md` as `- <date>: <text>`. On `auto` it blocks with exit 2 while

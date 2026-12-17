@@ -160,39 +160,62 @@ def main():
         code, msg = items(repo, home, "tidy")
         check("items.py tidy moves the NOTE lines", code == 0 and "moved 3" in msg and "NOTE (27" not in board.read_text(), msg)
 
-        # session start writes the lead's settings once, into settings.local.json
+        # session start writes the lead's cache TTL once, into settings.local.json, and no window
         local = repo / ".claude" / "settings.local.json"
         out = session_start(repo, home)
         written = json.loads(local.read_text()) if local.exists() else {}
-        check("the lead's window and cache TTL are written", written == {"autoCompactWindow": 300000, "promptCacheTtl": "1h"}
-              and "autoCompactWindow 300000" in out, out)
+        check("only the cache TTL is written: Claude Code's own window applies", written == {"promptCacheTtl": "1h"}
+              and "promptCacheTtl 1h" in out and "autoCompactWindow" not in out, out)
         status = subprocess.run(["git", "-C", str(repo), "status", "--porcelain"], capture_output=True, text=True).stdout
         check("settings.local.json stays out of git status", "settings.local.json" not in status, status)
         local.write_text(json.dumps({"autoCompactWindow": 500000}))
         out = session_start(repo, home)
-        check("the owner's own value is never overwritten", json.loads(local.read_text())["autoCompactWindow"] == 500000
+        check("the owner's own window is never touched", json.loads(local.read_text())["autoCompactWindow"] == 500000
               and "promptCacheTtl" in json.loads(local.read_text()), local.read_text())
+
+        # the kit's old default window (exactly 300000) is removed once, everything else stays
+        local.write_text(json.dumps({"autoCompactWindow": 300000, "promptCacheTtl": "1h", "permissions": {"allow": ["x"]}}))
+        out = session_start(repo, home)
+        check("the old kit window 300000 is removed, other keys kept",
+              json.loads(local.read_text()) == {"promptCacheTtl": "1h", "permissions": {"allow": ["x"]}}
+              and "removed the kit's old autoCompactWindow 300000" in out, local.read_text() + out)
+        out = session_start(repo, home)
+        check("the cleanup runs once: nothing to say next time", "autoCompactWindow" not in out
+              and json.loads(local.read_text()) == {"promptCacheTtl": "1h", "permissions": {"allow": ["x"]}}, out)
         local.unlink()
         session_start(repo, home, source="compact")
         check("not after a compaction", not local.exists())
 
-        # a window set elsewhere, or by env, or opted out in kit.json: left alone
+        # a cache TTL set elsewhere, or by env: left alone
         home2 = new_home(tmp, "home2", {"modelSettings": {"claude-opus-5-5": {"autoCompactWindow": 400000}},
                                          "promptCacheTtl": "5m"})
         out = session_start(repo, home2)
-        check("a per-model window in user settings wins", not local.exists() and "autoCompactWindow" not in out, out)
-        session_start(repo, home, CLAUDE_CODE_AUTO_COMPACT_WINDOW="250000")
-        check("the env var wins", json.loads(local.read_text()) == {"promptCacheTtl": "1h"}, local.read_text())
-        local.unlink()
-        repo2 = make_repo(tmp, "repo2", {"check": "true", "lead": {"compactWindow": False}})
-        session_start(repo2, home)
-        check("lead.compactWindow false leaves the window alone",
-              json.loads((repo2 / ".claude" / "settings.local.json").read_text()) == {"promptCacheTtl": "1h"})
+        check("a TTL in user settings wins: nothing written", not local.exists() and out.count("kit: set") == 0, out)
+        session_start(repo, home, CLAUDE_CODE_PROMPT_CACHE_TTL="5m")
+        check("the env var wins", not local.exists(), local.read_text() if local.exists() else "")
+
+        # an explicit lead.compactWindow is the opt-in
         repo3 = make_repo(tmp, "repo3", {"check": "true", "lead": {"compactWindow": 200000}})
         out = session_start(repo3, home)
-        check("lead.compactWindow sets another window, and is a known key",
+        check("lead.compactWindow sets a window, and is a known key",
               json.loads((repo3 / ".claude" / "settings.local.json").read_text())["autoCompactWindow"] == 200000
               and "unknown key" not in out, out)
+        local3 = repo3 / ".claude" / "settings.local.json"
+        local3.write_text(json.dumps({"autoCompactWindow": 300000}))
+        session_start(repo3, home)
+        check("an explicit window replaces the old kit default in one go",
+              json.loads(local3.read_text()) == {"autoCompactWindow": 200000, "promptCacheTtl": "1h"}, local3.read_text())
+        repo5 = make_repo(tmp, "repo5", {"check": "true", "lead": {"compactWindow": 300000}})
+        local5 = repo5 / ".claude" / "settings.local.json"
+        local5.parent.mkdir(parents=True, exist_ok=True)
+        local5.write_text(json.dumps({"autoCompactWindow": 300000}))
+        session_start(repo5, home)
+        check("kit.json asking for 300000 keeps it", json.loads(local5.read_text())["autoCompactWindow"] == 300000,
+              local5.read_text())
+        repo2 = make_repo(tmp, "repo2", {"check": "true", "lead": {"compactWindow": False}})
+        session_start(repo2, home)
+        check("lead.compactWindow false: no window, as by default",
+              json.loads((repo2 / ".claude" / "settings.local.json").read_text()) == {"promptCacheTtl": "1h"})
         light = new_home(tmp, "light")
         (light / ".claude" / "kit.json").write_text(json.dumps({"machineSetup": "declined", "mode": "light"}))
         repo4 = make_repo(tmp, "repo4")

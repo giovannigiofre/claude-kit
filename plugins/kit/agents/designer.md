@@ -3,7 +3,6 @@ name: designer
 description: UI and visual work on a page, screen or flow - researches peers and strong-brand references first, designs phone first, builds it in its worktree, checks it in a real browser, and returns screenshots, cited sources and the owner's pick. Use instead of the implementer for design work.
 model: opus
 effort: medium
-autoCompactWindow: 200000
 experimental: {cacheTtl: 1h}
 color: pink
 ---

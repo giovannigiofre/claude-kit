@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Manage lean `.claude/settings.local.json` for Orca worker worktrees and bot autocompact settings.
+"""Manage lean `.claude/settings.local.json` for Orca worker worktrees and Orca bot folders.
 
     python3 worker_settings.py apply <worktree_path> [--repo <main_repo>] [--dry-run] [--json]
-    python3 worker_settings.py bot-autocompact <bot_dir> [--window 150000] [--dry-run] [--json]
+    python3 worker_settings.py bot-settings <bot_dir> [--dry-run] [--json]   (alias: bot-autocompact)
 
 `apply` is strictly for Orca worker worktrees: it non-destructively merges
 `disableClaudeAiConnectors: true` and disables unused plugins (while always preserving
@@ -10,8 +10,10 @@
 `orca.keep_connectors` and `orca.keep_plugins`. It also appends `.claude/settings.local.json` to
 the worktree's `git rev-parse --git-path info/exclude` if not already ignored.
 
-`bot-autocompact` is for Orca bots (project bots, Studio, Growth): it merges ONLY
-`autoCompactWindow` and `promptCacheTtl: "1h"`, never touching connectors or plugins.
+`bot-settings` (old name `bot-autocompact`, still accepted) is for Orca bots (project bots,
+Studio, Growth): it merges ONLY `promptCacheTtl: "1h"`, never touching connectors or plugins.
+Bots compact at Claude Code's own default window ("auto"); an `autoCompactWindow` of exactly
+OLD_BOT_WINDOW (the kit's old bot default) is removed, any other value is the owner's and stays.
 
 Standard library only; no network, no tokens.
 """
@@ -149,16 +151,18 @@ def apply_worker(worktree_path, repo=None, dry_run=False):
     }
 
 
-def apply_bot_autocompact(bot_dir, window=150000, dry_run=False):
+OLD_BOT_WINDOW = 150000  # the kit's old bot window, removed so Claude Code's default applies
+
+
+def apply_bot_settings(bot_dir, dry_run=False):
     bd = Path(bot_dir).resolve()
     if not bd.is_dir():
         raise ValueError(f"bot directory is not a directory: {bd}")
-    if int(window) <= 0:
-        raise ValueError(f"--window must be a positive integer (got {window})")
     settings_path = bd / SETTINGS_REL
     current = load_json(settings_path)
     merged = dict(current)
-    merged["autoCompactWindow"] = int(window)
+    if merged.get("autoCompactWindow") == OLD_BOT_WINDOW:
+        del merged["autoCompactWindow"]
     merged["promptCacheTtl"] = "1h"
 
     changed = merged != current or not settings_path.is_file()
@@ -168,7 +172,7 @@ def apply_bot_autocompact(bot_dir, window=150000, dry_run=False):
 
     return {
         "ok": True,
-        "command": "bot-autocompact",
+        "command": "bot-settings",
         "dry_run": dry_run,
         "settings_path": str(settings_path),
         "changed": changed,
@@ -177,7 +181,7 @@ def apply_bot_autocompact(bot_dir, window=150000, dry_run=False):
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(description="Configure lean Orca worker settings or bot autocompact.")
+    ap = argparse.ArgumentParser(description="Configure lean Orca worker settings or Orca bot settings.")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     a = sub.add_parser("apply", help="Apply lean worker settings to a worker worktree.")
@@ -186,9 +190,9 @@ def main(argv=None):
     a.add_argument("--dry-run", action="store_true")
     a.add_argument("--json", action="store_true")
 
-    b = sub.add_parser("bot-autocompact", help="Apply autoCompactWindow + promptCacheTtl to an Orca bot folder.")
+    b = sub.add_parser("bot-settings", aliases=["bot-autocompact"],
+                       help="Apply promptCacheTtl 1h to an Orca bot folder (and drop the kit's old 150000 window).")
     b.add_argument("bot_dir")
-    b.add_argument("--window", type=int, default=150000)
     b.add_argument("--dry-run", action="store_true")
     b.add_argument("--json", action="store_true")
 
@@ -197,7 +201,7 @@ def main(argv=None):
         if args.cmd == "apply":
             res = apply_worker(args.worktree_path, repo=args.repo, dry_run=args.dry_run)
         else:
-            res = apply_bot_autocompact(args.bot_dir, window=args.window, dry_run=args.dry_run)
+            res = apply_bot_settings(args.bot_dir, dry_run=args.dry_run)
     except (OSError, ValueError, profiles.ProfileError) as e:
         print(f"worker_settings: {e}", file=sys.stderr)
         return 2
@@ -209,7 +213,7 @@ def main(argv=None):
         if args.cmd == "apply":
             print(f"worker_settings apply: {verb} {res['settings_path']} (exclude: {res['exclude']['action']})")
         else:
-            print(f"worker_settings bot-autocompact: {verb} {res['settings_path']} (window={args.window}, ttl=1h)")
+            print(f"worker_settings bot-settings: {verb} {res['settings_path']} (ttl=1h, Claude Code's own window)")
     return 0
 
 

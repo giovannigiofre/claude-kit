@@ -515,17 +515,22 @@ def test_worker_settings():
         check("kit-llm@claude-kit" not in st2.get("enabledPlugins", {}), "keep_plugins leaves kit-llm enabled")
         check(st2["enabledPlugins"].get("kit-web-ops@claude-kit") is False, "other unused plugins still disabled")
 
-        # bot-autocompact preserves existing keys and NEVER adds connectors/plugins restrictions
+        # bot-settings preserves existing keys, drops only the old 150000 window, NEVER adds connectors/plugins restrictions
         bot = tmp / "bot"
         (bot / ".claude").mkdir(parents=True)
-        (bot / ".claude" / "settings.local.json").write_text(json.dumps({"existingKey": 1}), encoding="utf-8")
-        rb = run_cli("worker_settings.py", "bot-autocompact", str(bot), "--json")
-        check(rb.returncode == 0, "worker_settings bot-autocompact exits 0")
-        bst = json.loads((bot / ".claude" / "settings.local.json").read_text(encoding="utf-8"))
-        check(bst.get("autoCompactWindow") == 150000 and bst.get("promptCacheTtl") == "1h" and bst.get("existingKey") == 1,
-              "bot-autocompact merges autoCompactWindow + promptCacheTtl preserving existing keys")
+        bot_st = bot / ".claude" / "settings.local.json"
+        bot_st.write_text(json.dumps({"existingKey": 1, "autoCompactWindow": 150000}), encoding="utf-8")
+        rb = run_cli("worker_settings.py", "bot-settings", str(bot), "--json")
+        check(rb.returncode == 0, "worker_settings bot-settings exits 0")
+        bst = json.loads(bot_st.read_text(encoding="utf-8"))
+        check(bst == {"existingKey": 1, "promptCacheTtl": "1h"},
+              "bot-settings sets promptCacheTtl, removes the old 150000 window, keeps existing keys")
         check("disableClaudeAiConnectors" not in bst and "enabledPlugins" not in bst,
-              "bot-autocompact NEVER adds disableClaudeAiConnectors or enabledPlugins")
+              "bot-settings NEVER adds disableClaudeAiConnectors or enabledPlugins")
+        bot_st.write_text(json.dumps({"autoCompactWindow": 500000}), encoding="utf-8")
+        rb = run_cli("worker_settings.py", "bot-autocompact", str(bot), "--json")
+        check(rb.returncode == 0 and json.loads(bot_st.read_text(encoding="utf-8")) == {"autoCompactWindow": 500000, "promptCacheTtl": "1h"},
+              "the old bot-autocompact name still works and keeps an owner's own window")
 
 
 def test_worker_launch():

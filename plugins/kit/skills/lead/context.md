@@ -6,13 +6,13 @@ cache stays warm between notifications.
 
 ## Compaction
 
-- **The window.** At the first interactive start in a kit project, the kit writes
-  `"autoCompactWindow": 300000` to the main checkout's `.claude/settings.local.json` (personal,
-  kept out of git). It skips this when a settings file or `CLAUDE_CODE_AUTO_COMPACT_WINDOW`
-  already sets one, and never overwrites a value. `lead.compactWindow` in kit.json takes another
-  count (100000 or more), or `false` to leave it alone. It applies from the next session. In a
-  running one, `/autocompact 300k` sets it (Claude Code saves that per model in user settings).
-  The kit's threads and the verifier keep their own 200000, from their frontmatter.
+- **The window.** The coordinator and its threads use Claude Code's own auto-compact default
+  ("auto": about 400K tokens on a 1M-token model). The kit sets no window unless kit.json asks
+  for one with `lead.compactWindow` (a count of 100000 or more, written once to the main
+  checkout's `.claude/settings.local.json`, never over a value already set). An
+  `"autoCompactWindow": 300000` the kit wrote there before is removed at the next interactive
+  start. In a running session, `/autocompact` changes it (Claude Code saves that per model in
+  user settings).
 - **Owner decisions never wait in chat.** Write each one to the board or `DECISIONS.md` in the
   turn you get it. A compaction summarises the chat, and the board and the item folders are what
   come back whole.
@@ -22,7 +22,7 @@ cache stays warm between notifications.
   *automatic* compactions: the conversation goes on uncompacted and the next one tries again. It
   does this at most 3 times per hold. A hold older than 30 minutes no longer counts. A `/compact`
   you or the owner type always runs. The cap exists because Claude Code fails a request whose
-  compaction was a recovery from a full context. At 300k on a 1M-token model that is far off, so
+  compaction was a recovery from a full context. With Claude Code's own window that is far off, so
   a short hold is safe.
 - **What the summary keeps.** Every compaction, the hook moves the board's `NOTE` lines into
   `DECISIONS.md` and gives the summary its instructions: owner decisions not yet written down,

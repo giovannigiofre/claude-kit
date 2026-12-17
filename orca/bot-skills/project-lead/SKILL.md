@@ -59,7 +59,7 @@ Orca workflow scripts live in `~/.local/share/claude-kit/bin/` beside `~/.local/
      `verifier`. Never omit `--model` on a worker (otherwise it silently inherits global Opus).
    - Antigravity slots always run Gemini 4 Neon (`gemini-4-neon-medium`), never Claude or GPT (and
      omit `--effort` when launching `--agent antigravity`).
-   - Bots themselves stay on Opus with `autoCompactWindow: 150000` (set via `worker_settings.py bot-autocompact`);
+   - Bots themselves stay on Opus with Claude Code's own auto-compact window (`worker_settings.py bot-settings` sets only `promptCacheTtl: "1h"`);
      never apply `disableClaudeAiConnectors` to bots.
    - Subagents doing read-only exploration should pass `model: "sonnet"`, and simple `web-fetch`
      subagents should pass `model: "haiku"` (or `"sonnet"`).
