@@ -393,7 +393,7 @@ def main():
         still = away_line()
         if still:
             print(still)
-        if data.get("source") != "compact":  # the coordinator's compaction window and cache TTL, once
+        if data.get("source") != "compact":  # the coordinator's cache TTL, once (and the old kit window out)
             try:
                 import compaction
                 line = compaction.ensure_settings(root, config)

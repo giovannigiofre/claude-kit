@@ -4,7 +4,6 @@ description: A thread for AI engineering - LLM calls, prompts, agents, tool sche
 model: opus
 effort: medium
 skills: [kit-llm:llm-build, kit-llm:llm-evals]
-autoCompactWindow: 200000
 experimental: {cacheTtl: 1h}
 color: purple
 ---

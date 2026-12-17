@@ -88,9 +88,9 @@ def test_dry_run():
         check("profiles.json ->" in r.stdout, "dry-run lists profiles.json")
         for sc in sorted((ROOT / "orca" / "scripts").glob("*.sh")) + sorted((ROOT / "orca" / "scripts").glob("*.py")):
             check(f"script {sc.name} ->" in r.stdout, f"dry-run lists {sc.name}")
-        ac_targets = re.findall(r"bot autocompact -> (\S+)", r.stdout)
+        ac_targets = re.findall(r"bot settings -> (\S+)", r.stdout)
         check(sorted(Path(x).parts[-3] for x in ac_targets) == ["antiriciclaggio", "ciaohost", "growth", "randombot", "studio"],
-              f"dry-run lists bot autocompact for all bots with bot.json: {ac_targets}")
+              f"dry-run lists bot settings for all bots with bot.json: {ac_targets}")
         for skill_name in EXPECTED_BOT_SKILLS:
             targets = re.findall(rf"bot skill {re.escape(skill_name)} -> (\S+)", r.stdout)
             check(sorted(Path(x).parts[-3] for x in targets) == ["antiriciclaggio", "ciaohost"],
@@ -115,9 +115,9 @@ def test_install():
         for n in ("ciaohost", "antiriciclaggio", "studio", "growth", "randombot"):
             st_file = bots / n / ".claude" / "settings.local.json"
             st = json.loads(st_file.read_text(encoding="utf-8")) if st_file.is_file() else {}
-            check(st.get("autoCompactWindow") == 150000 and st.get("promptCacheTtl") == "1h"
+            check("autoCompactWindow" not in st and st.get("promptCacheTtl") == "1h"
                   and "disableClaudeAiConnectors" not in st and "enabledPlugins" not in st,
-                  f"{n} gets bot-autocompact without connector/plugin restrictions")
+                  f"{n} gets bot-settings (cache TTL, no window) without connector/plugin restrictions")
             check((bots / n / "SOUL.md").read_text() == f"soul of {n}\n", f"{n} SOUL.md untouched")
             check((bots / n / "MEMORY.md").read_text() == f"memory of {n}\n", f"{n} MEMORY.md untouched")
             check((bots / n / "bot.json").read_text() == '{"name": "%s"}\n' % n, f"{n} bot.json untouched")

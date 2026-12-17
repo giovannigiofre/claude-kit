@@ -16,8 +16,9 @@ How it runs work (spec-first `.kit/specs/<item>.md`, `pitfalls.py` `match`/`comp
 verifiers, after a merge, workspace cleanup, overnight, lessons) lives in `bot-skills/project-lead/SKILL.md`,
 and headless Google Colab CPU/GPU/TPU operations live in `bot-skills/colab-operator/SKILL.md`.
 `sh orca/install.sh` copies `profiles.json`, `scripts/*.sh`, `scripts/*.py` into
-`~/.local/share/claude-kit/`, sets `autoCompactWindow: 150000` + `promptCacheTtl: "1h"` on every bot
-via `worker_settings.py bot-autocompact` (leaving bots on Opus with connectors/plugins intact), and
+`~/.local/share/claude-kit/`, sets `promptCacheTtl: "1h"` on every bot via `worker_settings.py bot-settings` (Claude Code's own
+auto-compact window, the kit's old `autoCompactWindow: 150000` removed; bots stay on Opus with
+connectors/plugins intact), and
 copies every skill folder under `bot-skills/*/` into `~/.orca/bots/<name>/skills/<skill>/` of every project bot
 (Orca links a bot folder's skills for every agent). Edit the skills here and re-run the install,
 never the copies; `--dry-run` lists the bots it would write. The install replaces only those skill

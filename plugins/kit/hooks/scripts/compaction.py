@@ -11,27 +11,27 @@ session only (a subagent, or a project without kit.json, gets nothing):
      flight) or a board row is `landing`, blocks the compaction with exit 2, at most MAX_BLOCKS
      times per hold and never for a hold older than HOLD_MAX_MIN: the conversation goes on
      uncompacted and the next proactive compaction tries again. Claude Code fails the request
-     when the compaction it blocks was a recovery from a context-limit error; with the lead's
-     window at LEAD_WINDOW on a 1M-token model that limit is far off, and the cap bounds the rest;
+     when the compaction it blocks was a recovery from a context-limit error; Claude Code's own
+     window ("auto", about 400K on a 1M-token model) leaves that limit far off, and the cap
+     bounds the rest;
   3. otherwise prints SUMMARY (stdout on exit 0 is the summary's instructions, under 10,000
      characters): what the summary must keep word for word, the open items and their agents.
 
 A `/compact` the owner types (`manual`) is never blocked.
 
 Session start (session_start.py, an interactive start of the coordinator, not after a compaction):
-`ensure_settings` writes, once, the lead's compaction window and its prompt-cache TTL into the main
-checkout's .claude/settings.local.json (personal, kept out of git), each only while no settings
-file and no environment variable sets it already: what the owner chose wins.
+`ensure_settings` writes, once, the lead's prompt-cache TTL into the main checkout's
+.claude/settings.local.json (personal, kept out of git), only while no settings file and no
+environment variable sets it already: what the owner chose wins.
 
-  autoCompactWindow  LEAD_WINDOW (kit.json `lead.compactWindow`: a token count of 100000 or more,
-                     or false to leave it alone). Claude Code's default is the model's whole
-                     window (1M); the coordinator's state lives on the board, so a smaller
-                     window costs nothing and keeps every request cheaper and sharper.
-                     The kit's agents keep their own 200000 (agents/*.md frontmatter).
   promptCacheTtl     "1h": a coordinator waits on threads for longer than five minutes, and a
                      five-minute cache is then written again in full at every notification. On a
                      subscription the main thread has one hour already; on an API key it costs
                      2x per write and pays off from the second read.
+  autoCompactWindow  not set: Claude Code's own default ("auto") applies. Only an explicit
+                     kit.json `lead.compactWindow` (a token count of 100000 or more) writes one.
+                     A local `autoCompactWindow` of exactly OLD_WINDOW (the kit's old default)
+                     is removed once, unless kit.json asks for that very value.
 
 The lead's commands are in items.py: `hold "<reason>" | off | status`, and `tidy` (move the
 board's NOTE lines now).
@@ -48,7 +48,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import kitlib  # noqa: E402
 
-LEAD_WINDOW = 300000
+OLD_WINDOW = 300000  # the kit's old default, removed once from settings.local.json
 MIN_WINDOW = 100000  # Claude Code's own minimum for autoCompactWindow
 CACHE_TTL = "1h"
 HOLD_FILE = "hold"  # beside the board
@@ -192,13 +192,12 @@ def summary(root, config):
 # --- the lead's settings ---------------------------------------------------------------------
 
 def window_wanted(config):
-    """The window the kit sets, or None when kit.json says to leave it alone."""
+    """The window kit.json asks for explicitly (`lead.compactWindow`, 100000 or more), else None:
+    Claude Code's own default applies."""
     lead = config.get("lead") if isinstance(config, dict) else None
-    value = lead.get("compactWindow", LEAD_WINDOW) if isinstance(lead, dict) else LEAD_WINDOW
-    if value is False or value is None:
-        return None
+    value = lead.get("compactWindow") if isinstance(lead, dict) else None
     if isinstance(value, bool) or not isinstance(value, int) or value < MIN_WINDOW:
-        return LEAD_WINDOW
+        return None
     return value
 
 
@@ -217,23 +216,36 @@ def settings_files(checkout):
 
 
 def ensure_settings(root, config):
-    """One line when the kit wrote the lead's settings, else "". Never overwrites a value."""
+    """One line when the kit changed the lead's settings, else "". Never overwrites a value; the
+    one key it removes is the kit's old default window, OLD_WINDOW."""
     checkout = Path(kitlib.main_checkout(root) or root)
-    present = [kitlib.read_json(p)[0] for p in settings_files(checkout) if p.exists()]
-    add = {}
+    path = checkout / kitlib.LOCAL_SETTINGS
     window = window_wanted(config)
+    present = []
+    drop = False
+    for p in settings_files(checkout):
+        settings = kitlib.read_json(p)[0] if p.exists() else None
+        if p == path and window != OLD_WINDOW and isinstance(settings, dict) \
+                and settings.get("autoCompactWindow") == OLD_WINDOW:
+            drop = True
+            settings = {k: v for k, v in settings.items() if k != "autoCompactWindow"}
+        if settings is not None:
+            present.append(settings)
+    add = {}
     if window and not os.environ.get("CLAUDE_CODE_AUTO_COMPACT_WINDOW") and not any(has_window(s) for s in present):
         add["autoCompactWindow"] = window
     if (not os.environ.get("CLAUDE_CODE_PROMPT_CACHE_TTL") and not os.environ.get("FORCE_PROMPT_CACHING_5M")
             and not any(isinstance(s, dict) and "promptCacheTtl" in s for s in present)):
         add["promptCacheTtl"] = CACHE_TTL
-    if not add:
+    if not add and not drop:
         return ""
-    path = checkout / kitlib.LOCAL_SETTINGS
 
     def change(settings):
+        removing = drop and settings.get("autoCompactWindow") == OLD_WINDOW
+        if removing:
+            del settings["autoCompactWindow"]
         todo = {k: v for k, v in add.items() if k not in settings}
-        if not todo:
+        if not todo and not removing:
             return False
         settings.update(todo)
 
@@ -247,10 +259,12 @@ def ensure_settings(root, config):
         return ""  # a busy lock or a read-only folder: the next session start tries again
     if result != "written":
         return ""
-    said = ", ".join(f"{k} {v}" for k, v in add.items())
-    return (f"kit: set the coordinator's {said} in {kitlib.LOCAL_SETTINGS} (the board keeps the state across "
-            "compactions); `lead.compactWindow` in kit.json changes the window, false leaves it alone. "
-            "It applies from the next session.")
+    said = []
+    if add:
+        said.append("set the coordinator's " + ", ".join(f"{k} {v}" for k, v in add.items()))
+    if drop:
+        said.append(f"removed the kit's old autoCompactWindow {OLD_WINDOW}")
+    return (f"kit: {' and '.join(said)} in {kitlib.LOCAL_SETTINGS}. It applies from the next session.")
 
 
 # --- entry points ----------------------------------------------------------------------------

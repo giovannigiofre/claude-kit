@@ -64,8 +64,9 @@ on the 1st and 15th (`routines/learn.md`, ledger only).
 - `worker_settings.py`: `apply` writes lean `.claude/settings.local.json` (disabling unused
   `claude.ai` connectors and non-core plugins while keeping `kit@claude-kit`, honoring `kit.json`
   `keep_connectors`/`keep_plugins`, and adding `.claude/settings.local.json` to `info/exclude`) for
-  worker worktrees only; `bot-autocompact` sets `autoCompactWindow: 150000` and `promptCacheTtl: "1h"`
-  on Orca bots without touching their connectors or plugins.
+  worker worktrees only; `bot-settings` (alias `bot-autocompact`) sets `promptCacheTtl: "1h"`
+  on Orca bots and removes the kit's old `autoCompactWindow: 150000` (Claude Code's own window
+  applies), without touching their connectors or plugins.
 - `worker_launch.py`: single-command worker launcher that resolves `profiles.py`, applies
   `worker_settings.py apply` before Turn 1, always passes explicit `--model`, normalizes `agy` ->
   `antigravity`, and omits `--effort` for Antigravity.
