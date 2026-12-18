@@ -13,13 +13,17 @@
     },
     "neon-verifier": {
       "extends": "claude-default",
-      "verifier": {"agent": "antigravity", "model": "gemini-4-neon-medium", "effort": "medium"}
+      "verifier": {"agent": "antigravity", "model": "gemini-4-neon-medium", "effort": "medium",
+                   "by_risk": {"medium": {"model": "gemini-4-neon-high"}, "high": {"model": "gemini-4-neon-high"}},
+                   "fallback": {"agent": "claude", "model": "opus", "effort": "medium"}}
     },
     "all-gemini": {
       "extends": "claude-default",
       "coder_default": {"agent": "antigravity", "model": "gemini-4-neon-medium", "effort": "medium"},
       "coder_heavy": {"agent": "antigravity", "model": "gemini-4-neon-medium", "effort": "medium"},
-      "verifier": {"agent": "antigravity", "model": "gemini-4-neon-medium", "effort": "medium"}
+      "verifier": {"agent": "antigravity", "model": "gemini-4-neon-medium", "effort": "medium",
+                   "by_risk": {"medium": {"model": "gemini-4-neon-high"}, "high": {"model": "gemini-4-neon-high"}},
+                   "fallback": {"agent": "claude", "model": "opus", "effort": "medium"}}
     }
   }
 }
