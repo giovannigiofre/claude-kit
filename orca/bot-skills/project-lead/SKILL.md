@@ -11,27 +11,25 @@ Orca workflow scripts live in `~/.local/share/claude-kit/bin/` beside `~/.local/
 
 ## Spec-first workflow (before starting a worker)
 
-1. **Write the spec to `.kit/specs/<item>.md`**:
-   - Every line of a spec applies to this work: no pasted sections or generic lists, conditional
-     lines (migration, e2e, UI text) only when the work has them, always `SCOPE: <in> | OUT: <not
-     now>` and an outside-judge `DONE WHEN`.
-   - A coder spec says what, never how: no checklist and no lines on how to work. Under GOAL add
-     `HARD CASES:` with the 2 to 4 concrete inputs and expected results you foresee from reading the
-     code (the input users really type, a second site of the same bug, what must stay unchanged),
-     never a generic list. When the work adds an interface, GOAL gives its exact shape (an object with
-     `.inserted`, not "a report"). In 2026-12 tests this matched the checklist brief's quality at
-     9-30% less cost; the checklist line alone added cost and caught nothing the hard cases missed.
-   - Every spec that ships a PR says: run the project's gate; open the PR; then run
+1. **Write the spec to `.kit/specs/<item>.md`** from the template in the kit's `skills/lead/briefs.md`
+   (`~/.local/share/claude-kit/main/plugins/kit/skills/lead/briefs.md`), read each time. Here also:
+   - Rules for every piece of work go once in the project's `CLAUDE.local.md`, each with its reason.
+     Check that a new Orca workspace of the project has the file; until it does, and always for a
+     worker or verifier on Gemini (nobody has checked that it reads it), the spec carries them.
+   - Every spec that ships a PR says `SHIP: pr+fix`. A worker is a plain session, so one of those
+     rules says what that means: "Run the project's gate; open the PR; then run
      `python3 ~/.local/share/claude-kit/main/plugins/kit/hooks/scripts/pr_wait.py <pr>` in the
      background (no tokens while waiting) and act on what wakes you (failed check, conflict, base
      moved, new review comments) until the PR is ready: mergeable, review answered, local gate
-     recorded on the head. You own the PR until then; never merge.
+     recorded on the head. You own the PR until then: nobody else watches it. Never merge: that is
+     the coordinator's or the owner's call."
    - No automation that checks PRs every N minutes.
 
-2. **Enrich with relevant pitfalls (0 tokens)**:
-   - Run `python3 ~/.local/share/claude-kit/bin/pitfalls.py match .kit/specs/<item>.md --repo <project> --inject`
-     to inject only the top 3–5 matching past verifier findings (~300 tokens, searching both
-     `MEMORY.md` and `MEMORY-archive.md`).
+2. **Read the past pitfalls (0 tokens)**:
+   - Run `python3 ~/.local/share/claude-kit/bin/pitfalls.py match .kit/specs/<item>.md --repo <project>`
+     and read what it prints (past verifier findings, from `MEMORY.md` and `MEMORY-archive.md`).
+     Turn one that fits this work into a hard case; never paste the block: most entries are notes on
+     other work, cut short.
    - When `.kit/agent-memory/kit-verifier/MEMORY.md` grows large, shrink it safely with
      `python3 ~/.local/share/claude-kit/bin/pitfalls.py compact --repo <project> --keep 25` (moves
      older entries to `MEMORY-archive.md` without losing them).
@@ -69,12 +67,8 @@ Orca workflow scripts live in `~/.local/share/claude-kit/bin/` beside `~/.local/
      lookups `model: "haiku"` (or `"sonnet"`).
    - Fan out only when the parts split cleanly.
 
-## Briefing for outcomes
+## Standing outcomes
 
-- Medium- or high-value specs follow "Outcome, depth and range" in the kit's `skills/lead/briefs.md`:
-  an OUTCOME line one level above the task, with "under OPEN, list what else blocks the OUTCOME";
-  DONE WHEN judged outside the worker; the field's methods and raw material named. Ambition is in
-  the spec, not in more workers.
 - Work that came back after a fix, or the same kind a third time (flaky tests, a failing nightly job): propose to the
   owner a standing outcome ("keep the suite flake-free") as a Needs you decision, naming what a worker needs to own
   it unattended: access to the data, a way to reproduce, a way to verify. Open those items only once he agrees.

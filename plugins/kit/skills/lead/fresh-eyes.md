@@ -23,7 +23,7 @@ Facts with file:line; "none" under a heading with nothing; no advice beyond thes
 
 What the lead does with the answer: a paraphrase that misses the intent means the brief is
 rewritten, not the thread briefed harder; MISSING and WRONG REFERENCES are fixed in the brief;
-NOT NEEDED is cut unless the user wants it; REUSE goes into PLACES. Ask the user only for a
+NOT NEEDED is cut unless the user wants it; REUSE goes into GOAL. Ask the user only for a
 decision the brief cannot make alone. Log it (`items.py log <id> queued "fresh eyes: <n> gaps
 fixed"`; the status word stays `queued`, so `next` still finds the item). Skip it for small, well-specified items: it costs a subagent, and the thread itself
 finds small gaps.
@@ -36,7 +36,7 @@ at `medium`, a stronger reader than the writer it checks.
 
 | The brief | model | effort |
 | --- | --- | --- |
-| clear DONE WHEN and PLACES, low or medium risk: the default | `sonnet` | `medium` |
+| clear GOAL, SCOPE and DONE WHEN, low or medium risk: the default | `sonnet` | `medium` |
 | a bug in existing code, a flaky test, a change that must find every caller or reader | `sonnet` | `high` |
 | high risk: auth, payments or money, a data migration or deletion, security, legal or tax rules | `opus` | `medium` |
 | large or reads two ways | fresh eyes first, then by the rows above | |
