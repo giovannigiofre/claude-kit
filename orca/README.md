@@ -1,7 +1,8 @@
 # The kit on Orca
 
 [Orca](https://orca.dev) runs the real Claude Code CLI with your plugins, CLAUDE.md and the kit's
-hooks, so here the kit is already the orchestrator: nothing in `plugins/` changes.
+hooks, so here the kit is already the orchestrator. The hooks switch to Orca mode in a session Orca
+starts, in a project whose kit.json says `"lead": {"coordinator": "orca"}`.
 
 | On Omnigent | On Orca |
 |---|---|
@@ -49,12 +50,13 @@ on the 1st and 15th (`routines/learn.md`, ledger only).
 ## Spec-first workflow scripts and role profiles
 
 `install.sh` copies `orca/profiles.json` to `~/.local/share/claude-kit/profiles.json` and every
-`orca/scripts/*.py` to `~/.local/share/claude-kit/bin/`:
+`orca/scripts/*.py` to `~/.local/share/claude-kit/bin/`. A `profiles.json` you edited there stays
+as it is (the install says so): take the kit's changes into it by hand, or delete it and re-run.
 
 - `profiles.py` + `profiles.json`: resolves `--agent`, `--model`, `--effort` for the 5 role slots
   (`coder_default`, `coder_heavy`, `goldfish_critic`, `goldfish_lead`, `verifier`) across 3 presets
   (`claude-default`, `neon-verifier`, `all-gemini`) plus per-repo overrides in `kit.json` (`orca.profile`,
-  `orca.models`). Antigravity slots always use Gemini 4 Neon (`gemini-4-neon-medium`); configuring
+  `orca.models`). Antigravity slots always use Gemini 4 Neon (the level is part of the model id, `gemini-4-neon-medium` in the shipped presets); configuring
   third-party `claude-*` or `gpt-*` models on `antigravity`/`agy` is rejected loudly.
 - `spec_gate.py`: zero-token pre-code spec gate (reuses `items.py brief_problems()`, grounds repo
   paths and `origin/<branch>` refs, classifies Traffic-Light tier `GREEN`/`YELLOW`/`RED`).

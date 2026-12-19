@@ -566,8 +566,7 @@ kit acts on:
   whose LOG names a PR). A session Orca starts as a worker has no item: `worker_cost.py` (Stop,
   at most every two minutes, and SessionEnd) writes its model, effort, dollars, agent type, Orca
   task and opened PR to `.kit/costs/<session>.json`, and models.py adds a table of those. A
-  Sonnet implementer's brief points to `skills/lead/sonnet-checklist.md`, six lines drawn from the
-  verifier FAILs of its first measured day, never pasted: `items.py lint` flags a pasted
+  brief names `HARD CASES` instead of the old Sonnet checklist: `items.py lint` flags a pasted
   checklist, a cut-off line or no `SCOPE: ... | OUT:` (2.4.1). Check the table against it before changing it.
 - **The weekly stop.** The kit mod reads the account's 7-day window from Claude Code
   (`session.usage().rateLimits`, the figure the status line's `rate_limits.seven_day` shows) at

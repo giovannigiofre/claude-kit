@@ -1,9 +1,9 @@
 # Proposal: a "Growth" Orca bot that owns both sites, weekly
 
-Status: proposal, nothing installed. Today each site has its own automation that starts a bare
-Claude session, which starts the `seo-growth` agent: two layers, no memory between weeks beyond
-the ledger, and the owner reads two terminal snapshots. A bot gives the work one owner and one
-conversation.
+Status: the `growth` bot exists and runs weekly; this is the design it came from. Before it, each
+site had its own automation that started a bare Claude session, which started the `seo-growth`
+agent: two layers, no memory between weeks beyond the ledger, and the owner read two terminal
+snapshots. A bot gives the work one owner and one conversation.
 
 ## What it is
 

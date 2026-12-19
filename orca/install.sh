@@ -48,7 +48,14 @@ cp "$HERE"/agents/*.md "$HOME/.claude/agents/"
 A="$HOME/.claude/agents/designer.md"; [ -f "$A" ] && grep -q "dispatched for one page" "$A" && rm "$A"
 cp "$HERE"/scripts/*.sh "$D/bin/" && chmod +x "$D"/bin/*.sh
 cp "$HERE"/scripts/*.py "$D/bin/" && chmod +x "$D"/bin/*.py
-cp "$HERE/profiles.json" "$D/profiles.json"
+# The owner's own roles survive an update: replaced only while it is still a copy the kit shipped.
+P="$D/profiles.json"
+# Installs made before profiles.json.shipped existed: any earlier version in this checkout's history.
+old_copy() { [ ! -f "$P.shipped" ] &&
+  [ -n "$(git -C "$HERE" log -1 --format=%h --find-object="$(git hash-object "$P")" -- profiles.json 2>/dev/null)" ]; }
+if [ ! -f "$P" ] || cmp -s "$P" "$P.shipped" || old_copy; then cp "$HERE/profiles.json" "$P"
+elif ! cmp -s "$P" "$HERE/profiles.json"; then echo "kept your $P (differs from the kit's: $HERE/profiles.json)"; fi
+cp "$HERE/profiles.json" "$P.shipped"
 cp -R "$HERE"/studio/skills/. "$S/.claude/skills/"; cp "$HERE/studio/CLAUDE.md" "$S/CLAUDE.md"
 # Each Orca project's GitHub slug, for Studio's `gh -R` (Studio guesses wrong owners otherwise).
 { echo "# Projects and their GitHub repos (written by orca/install.sh; re-run it after adding one)"; echo

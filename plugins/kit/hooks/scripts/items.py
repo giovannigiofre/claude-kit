@@ -366,7 +366,7 @@ def brief_problems(brief):
     checklist = [_flat(re.sub(r"^\s*\d\.\s*", "", ln))[:60] for ln in lines if re.match(r"\s*\d\.\s", ln)]
     checklist += OLD_CHECKLIST
     if any(key in flat for key in checklist):
-        problems.append("it pastes the Sonnet checklist: put the one line that points to sonnet-checklist.md "
+        problems.append("it pastes the Sonnet checklist: remove it and name this work's HARD CASES "
                         "instead (briefs.md)")
     kit_text = ""
     for doc in sorted(LEAD_DOCS.glob("*.md")):

@@ -142,6 +142,55 @@ def test_install():
         check(r2.returncode == 0 and snapshot(bots) == again, "a second install changes nothing")
 
 
+def test_profiles_survive_update():
+    """The owner's edited profiles.json stays; an untouched earlier copy is updated."""
+    with tempfile.TemporaryDirectory() as t:
+        tmp = Path(t).resolve()
+        home, _, env = setup(tmp)
+        kit = tmp / "kit"  # a kit checkout of its own, so the shipped profiles can change
+        shutil.copytree(ROOT / "orca", kit / "orca")
+        git = ["git", "-C", str(kit), "-c", "user.name=t", "-c", "user.email=t", "-c", "commit.gpgsign=false",
+               "-c", "core.hooksPath=/dev/null"]
+        subprocess.run(["git", "init", "-q", str(kit)], env=env, check=True, timeout=60)
+
+        def ship(text):
+            (kit / "orca" / "profiles.json").write_text(text)
+            subprocess.run([*git, "add", "-A"], env=env, check=True, timeout=60)
+            subprocess.run([*git, "commit", "-qm", "profiles"], env=env, check=True, timeout=60)
+
+        def install():
+            r = subprocess.run(["sh", str(kit / "orca" / "install.sh")], env=env, capture_output=True,
+                               text=True, timeout=60)
+            check(r.returncode == 0, f"install exits 0 ({r.stderr.strip()[-300:]})")
+            return r.stdout
+
+        v1, v2, v3 = '{"v": 1}\n', '{"v": 2}\n', '{"v": 3}\n'
+        mine = '{"v": "mine"}\n'
+        state = home / ".local" / "share" / "claude-kit"
+        dst, shipped = state / "profiles.json", state / "profiles.json.shipped"
+
+        ship(v1)
+        install()
+        ship(v2)
+        out = install()
+        check(dst.read_text() == v2 and "kept your" not in out, "an untouched previous copy is updated")
+        dst.write_text(mine)
+        ship(v3)
+        for n in ("first", "second"):
+            out = install()
+            check(dst.read_text() == mine and "kept your" in out, f"an edited copy stays, {n} run, and says so")
+
+        shipped.unlink()  # an install made before .shipped existed
+        dst.write_text(v1)
+        out = install()
+        check(dst.read_text() == v3 and "kept your" not in out, "no .shipped: an older kit copy is updated")
+        shipped.unlink()
+        dst.write_text(mine)
+        for n in ("first", "second"):
+            out = install()
+            check(dst.read_text() == mine and "kept your" in out, f"no .shipped: an edited copy stays, {n} run")
+
+
 def test_colab_operator_skill():
     text = COLAB_SKILL.read_text(encoding="utf-8")
     m = re.match(r"^---\n(.*?)\n---\n", text, re.S)
@@ -210,6 +259,7 @@ if __name__ == "__main__":
         sys.exit(0)
     test_dry_run()
     test_install()
+    test_profiles_survive_update()
     test_skill_paths_resolve()
     test_colab_operator_skill()
     print(f"\n{'FAILED: ' + str(len(FAILS)) if FAILS else 'all passed'}")

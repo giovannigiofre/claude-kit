@@ -29,7 +29,8 @@ decoration. The project's design system outranks every number here.
 
 Purple or violet gradient washes; gradient text; coloured glows; emoji as icons; the rounded card
 with a coloured left border; hover that greys text out; an icon beside every heading; Inter,
-Roboto or Arial as display type; cream backgrounds by default; uppercase labels with wide
+Roboto or Arial as display type; cream backgrounds by default; one italic accent word in a headline; 01 / 02 / 03 section
+numbers; monospace labels outside code and data; uppercase labels with wide
 tracking everywhere; pill-shaped everything; three or more buttons in a hero; invented metrics,
 "trusted by 10,000+" without a source, labels that imply statistics the project does not have
 ("most searched" with no data); filler copy; controls that exist only for the designer. The full
