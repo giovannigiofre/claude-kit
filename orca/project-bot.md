@@ -12,7 +12,7 @@ the bot is for in a few lines, `## How I work`, `## Never`, and the project's hi
 How it runs work (spec-first `.kit/specs/<item>.md`, `pitfalls.py` `match`/`compact`, `spec_gate.py`,
 `goldfish.py`, model-agnostic role profiles via `profiles.py` where Antigravity always runs Gemini 4 Neon,
 `worker_launch.py` + `worker_settings.py`, `pre_verify_gate.py`, `handoff.py` without virtual-budget caps,
-`record_outcome.py`, `claude_under_90_precheck.sh`, PRs and `pr_wait.py`, coder specs with HARD CASES,
+`record_outcome.py`, `claude_under_90_precheck.sh`, PRs and `pr_wait.py`, specs from the kit's one brief template (`skills/lead/briefs.md`),
 verifiers, after a merge, workspace cleanup, overnight, lessons) lives in `bot-skills/project-lead/SKILL.md`,
 and headless Google Colab CPU/GPU/TPU operations live in `bot-skills/colab-operator/SKILL.md`.
 `sh orca/install.sh` copies `profiles.json`, `scripts/*.sh`, `scripts/*.py` into
@@ -23,6 +23,12 @@ copies every skill folder under `bot-skills/*/` into `~/.orca/bots/<name>/skills
 (Orca links a bot folder's skills for every agent). Edit the skills here and re-run the install,
 never the copies; `--dry-run` lists the bots it would write. The install replaces only those skill
 folders: SOUL.md, MEMORY.md, bot.json and the bot's other skills stay as they are.
+
+## Rules for every worker: the project's CLAUDE.local.md
+
+What holds for every piece of work (files never to read or touch, how PRs go) is written once in the
+project's gitignored `CLAUDE.local.md`, each rule with its reason; a spec carries only its exceptions.
+A worker or verifier on Gemini still gets them in its spec: nobody has checked that it reads the file.
 
 ## A new bot
 

@@ -89,21 +89,18 @@ branch); keep the agent ID the call returns: it is how you SendMessage, TaskStop
 agent teams, off in the kit). Work in another repo: no isolation; the brief's first step is `git -C <repo> fetch &&
 git -C <repo> worktree add -b <branch> <repo>-<id> origin/<default>` with `<repo>` absolute, and it names that repo's
 gate. No worktrees possible: one thread at a time in the main checkout, on its own branch. A thread sees nothing of
-this conversation, so the brief carries everything it needs:
+this conversation: write its brief from the template in [briefs.md](briefs.md) (`I new` checks it). Around it:
 
-- the goal and why, its OUTCOME, the DONE WHEN check with an outside judge, `SCOPE: <in> | OUT: <not now>`, and `EXPECT:
-  <minutes sized to the item>` (how long it should run) in the Agent prompt itself: the watchdog reads the prompt, not BRIEF.md;
-- the project rules and skills that apply: a reported failure names `kit:investigate`'s SKILL.md path;
-  UI work without kit-ui here: offer it first (`kit:extras`). Thread facts go in a gitignored
-  `CLAUDE.local.md` listed in `.worktreeinclude`; `lead.notes` is yours only;
-- the ship mode: `local` commits on its branch; `pr` also pushes and opens a PR with Intent,
-  Evidence, Fixed along the way and Risk; `pr+fix` also follows the PR with `pr_wait.py` until it is ready;
+- `EXPECT: <minutes sized to the item>` (how long it should run) in the Agent prompt itself: the
+  watchdog reads the prompt, not BRIEF.md;
+- the skills that apply, in GOAL: a reported failure names `kit:investigate`'s SKILL.md path; UI work
+  without kit-ui here: offer it first (`kit:extras`). `lead.notes` is yours only;
+- SHIP: `local` commits on its branch; `pr` also pushes and opens a PR with Intent, Evidence, Fixed
+  along the way and Risk; `pr+fix` also follows the PR with `pr_wait.py` until it is ready;
 - the effort and model, passed on the Agent call ([fresh-eyes.md](fresh-eyes.md), "Effort and model"):
   Sonnet at `medium` by default, `high` for a bug, a flaky test or a change that must find every
   caller, Opus for high risk (auth, money, data migrations, security, legal rules) and after
   Sonnet failed review twice; scouts at `low`, the verifier on its own (Opus, `medium`);
-- only the lines of [briefs.md](briefs.md) this work calls for, never pasted sections (`I new` checks), with
-  its `HARD CASES:` under GOAL;
 - for an item that is large, architectural or reads two ways, the fresh-eyes check first
   ([fresh-eyes.md](fresh-eyes.md)): fix what it finds in the brief before the thread starts.
 

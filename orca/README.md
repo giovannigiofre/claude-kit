@@ -61,7 +61,8 @@ as it is (the install says so): take the kit's changes into it by hand, or delet
 - `spec_gate.py`: zero-token pre-code spec gate (reuses `items.py brief_problems()`, grounds repo
   paths and `origin/<branch>` refs, classifies Traffic-Light tier `GREEN`/`YELLOW`/`RED`).
 - `pitfalls.py`: zero-token progressive-disclosure matcher (`match`, searching both `MEMORY.md` and
-  `MEMORY-archive.md`), bucketed auditor (`audit`), and lossless `compact` to archive older
+  `MEMORY-archive.md`; the bot reads the result and turns one that fits into a hard case, `--inject`
+  still writes the block into the spec), bucketed auditor (`audit`), and lossless `compact` to archive older
   `kit-verifier/MEMORY.md` entries into `MEMORY-archive.md`.
 - `worker_settings.py`: `apply` writes lean `.claude/settings.local.json` (disabling unused
   `claude.ai` connectors and non-core plugins while keeping `kit@claude-kit`, honoring `kit.json`

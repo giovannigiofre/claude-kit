@@ -10,6 +10,7 @@ Run: python3 plugins/kit/hooks/tests/test_brief_lint.py   (exit 0 = all good)
 
 import atexit
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -133,11 +134,27 @@ def main():
           "the checklist file holds its six numbered lines")
     check("edge inputs that fit the code" in body, "edge inputs are the ones that fit the code")
     briefs = (KIT / "skills" / "lead" / "briefs.md").read_text(encoding="utf-8")
-    check("sonnet-checklist.md" not in briefs and "HARD CASES:" in briefs,
-          "briefs.md asks for HARD CASES, not the checklist")
+    check("sonnet-checklist.md" not in briefs, "briefs.md does not ask for the checklist")
+    blocks = re.findall(r"^```\n(.*?)^```", briefs, re.S | re.M)
+    check(len(blocks) == 2, f"briefs.md holds the template and one example: {len(blocks)} blocks")
+    fields = ["OUTCOME", "GOAL", "HARD CASES", "SCOPE", "RULES", "DONE WHEN", "SHIP"]
+    for name, block in zip(("template", "example"), blocks):
+        check(re.findall(r"^([A-Z][A-Z ]+):", block, re.M) == fields, f"the {name} has the seven fields in order")
+        check(items.brief_problems(block) == [], f"the {name} passes lint: {items.brief_problems(block)}")
+    check("without it, would the worker get this wrong?" in briefs, "briefs.md has the question for each line")
+    check("Deeper, not bigger" in briefs and "four questions" in briefs, "the lead's four questions stay")
+    rules = " ".join(briefs.split("## Rules that always hold", 1)[-1].split("\n## ", 1)[0].split())
+    check("`CLAUDE.local.md`" in rules and "Gemini" in rules and "stays in the brief" in rules,
+          "standing rules go in CLAUDE.local.md, and stay in the brief where the file does not reach")
+    kit_lead = (KIT / "skills" / "lead" / "SKILL.md").read_text(encoding="utf-8")
+    check("[briefs.md](briefs.md)" in kit_lead and "`EXPECT:" in kit_lead and "HARD CASES" not in kit_lead,
+          "kit:lead points to the template, keeps EXPECT and does not describe the fields again")
     lead = (REPO / "orca" / "bot-skills" / "project-lead" / "SKILL.md").read_text(encoding="utf-8")
-    check("sonnet-checklist.md" not in lead and "six lines under" not in lead and "HARD CASES:" in lead,
-          "the Orca project lead briefs with HARD CASES, not the checklist (2026-12)")
+    check("sonnet-checklist.md" not in lead and "six lines under" not in lead and "HARD CASES" not in lead
+          and "`skills/lead/briefs.md`" in lead, "the Orca project lead points to the same template")
+    check("pitfalls.py match" in lead and "--inject" not in lead, "the lead reads the pitfalls, never pastes them")
+    check("Gemini" in lead and "Never merge" in lead and "You own the PR" in lead,
+          "the Orca rules that moved keep their meaning")
     check("items.py lint" in lead, "project-lead checks its specs with items.py lint")
 
     print("brief lint: all checks passed" if not failed else f"brief lint: {failed} failures")

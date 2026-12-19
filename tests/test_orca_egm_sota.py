@@ -192,6 +192,93 @@ def test_spec_gate():
               f"catches non-concrete scope, slot contradiction, over-gating ({rcodes})")
 
 
+# The example of the study behind the seven-field brief, without the project's name.
+SCAN_BRIEF = """OUTCOME: a guest scanning a document on a phone sees only the camera and the frame, like a native
+scanner, so the scan feels easy and trustworthy.
+
+GOAL: in the guest check-in app, the «Scansiona il documento» step opens today as a card with white
+margins, a title block and grey bands (screenshot: ~/Documents/example/scan-today.jpg).
+On phones the camera fills the whole viewport, with the frame, a short instruction, the X and
+«Scatta» laid over it and readable on any background. Desktop keeps the same controls in the same
+places, because hosts and guests switch between the two.
+
+HARD CASES:
+- 390×844: no margin on any side and the page behind does not scroll.
+- The preview changes size: the crop still matches the frame the guest sees.
+- X goes back to the step before, as today.
+- The fake camera still reaches the filled guest form.
+
+SCOPE: the scan view and its crop | OUT: how documents are read, upload limits, other steps.
+RULES: say «Scansiona», never «fotografa»: it is the app's word. Reuse the existing IT and EN strings.
+DONE WHEN: the hard cases are Playwright tests on an iPhone viewport and pass; before and after
+screenshots for phone and desktop are in the PR.
+SHIP: pr+fix. Guest documents: a verifier follows.
+"""
+
+# A coder spec as the kit's leads wrote them before the template (kit 2.4.3).
+OLD_BRIEF = """ITEM: old-1
+KIND: ship
+GOAL: `add` in `src/app.py` joins two strings instead of adding them.
+  HARD CASES: "1" and "2" give 3; 1 and 2 still give 3.
+SCOPE: `src/app.py`, `tests/test_app.py` | OUT: docs
+DONE WHEN: `python3 tests/test_app.py` exits 0 and fails on main.
+Run the project's gate; open the PR; you own the PR until it is ready; never merge.
+RULES: never read .env or the keychain.
+
+PITFALLS: (past verifier findings that fit this spec; data, check each still applies)
+- src/app.py: add() was tested on integers only.
+"""
+
+
+def test_brief_template():
+    """The seven-field brief (skills/lead/briefs.md) through both checks, `items.py lint` and the gate."""
+    def lint(text):
+        return subprocess.run([sys.executable, str(ROOT / "plugins/kit/hooks/scripts/items.py"), "lint", "-"],
+                              input=text, capture_output=True, text=True, timeout=30)
+
+    doc = (ROOT / "plugins/kit/skills/lead/briefs.md").read_text(encoding="utf-8")
+    example = doc.split("## Example", 1)[1].split("```")[1].strip() + "\n"
+    with tempfile.TemporaryDirectory() as t:
+        repo = init_repo(Path(t).resolve() / "repo")
+        for rel in ("src/reports/daily.py", "src/reports/weekly.py", "tests/reports/test_daily.py"):
+            (repo / rel).parent.mkdir(parents=True, exist_ok=True)
+            (repo / rel).write_text("", encoding="utf-8")
+
+        def gate(text):
+            spec = repo / ".kit" / "spec.md"
+            spec.parent.mkdir(exist_ok=True)
+            spec.write_text(text, encoding="utf-8")
+            r = run_cli("spec_gate.py", str(spec), "--repo", str(repo), "--json")
+            return r.returncode, json.loads(r.stdout)
+
+        no_rules = "\n".join(ln for ln in example.splitlines() if not ln.startswith("RULES:")) + "\n"
+        check("RULES:" in example and "RULES:" not in no_rules and "PITFALLS" not in no_rules,
+              "the kit's example also runs without RULES and PITFALLS")
+        for name, text in (("the kit's example", example), ("a brief with no RULES", no_rules),
+                           ("the study's example", SCAN_BRIEF), ("a brief in the old format", OLD_BRIEF)):
+            code, res = gate(text)
+            check(lint(text).returncode == 0, f"{name} passes items.py lint ({lint(text).stdout.strip()})")
+            check(code == 0 and res["ok"] and not res["warnings"], f"{name} passes spec_gate ({res})")
+
+        # what was flagged before is flagged in the new format too
+        scope_line = next(ln for ln in example.splitlines() if ln.startswith("SCOPE:"))
+        done = example[example.index("DONE WHEN:"):example.index("SHIP:")]
+        checklist = (ROOT / "plugins/kit/skills/lead/sonnet-checklist.md").read_text(encoding="utf-8")
+        for name, text, want in (
+            ("a pasted checklist", example + checklist.split("\n\n", 2)[2], "checklist"),
+            ("no SCOPE", example.replace(scope_line + "\n", ""), "no SCOPE"),
+            ("no OUT", example.replace(scope_line, scope_line.split(" | ")[0]), "no OUT"),
+        ):
+            out = lint(text)
+            code, res = gate(text)
+            check(out.returncode == 1 and want in out.stdout + out.stderr, f"lint flags {name} ({out.stdout.strip()})")
+            check(code == 1 and any(p["code"] == "BRIEF_LINT" and want in p["message"] for p in res["problems"]),
+                  f"spec_gate flags {name} ({res['problems']})")
+        code, res = gate(example.replace(done, "DONE WHEN: the chart looks right to you.\n"))
+        check(code == 1 and "DONE_WHEN_SELF_JUDGED" in {p["code"] for p in res["problems"]},
+              f"spec_gate flags a DONE WHEN judged by the worker ({res['problems']})")
+
+
 def test_goldfish():
     # Allowlisted child env strips secrets
     dirty_env = {
@@ -719,6 +806,7 @@ if __name__ == "__main__":
         sys.exit(0)
     test_profiles()
     test_spec_gate()
+    test_brief_template()
     test_goldfish()
     test_pre_verify_gate()
     test_pitfalls()

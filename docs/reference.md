@@ -565,9 +565,8 @@ kit acts on:
   model, implementer and verifier dollars per item, and dollars per merged PR (an archived item
   whose LOG names a PR). A session Orca starts as a worker has no item: `worker_cost.py` (Stop,
   at most every two minutes, and SessionEnd) writes its model, effort, dollars, agent type, Orca
-  task and opened PR to `.kit/costs/<session>.json`, and models.py adds a table of those. A
-  brief names `HARD CASES` instead of the old Sonnet checklist: `items.py lint` flags a pasted
-  checklist, a cut-off line or no `SCOPE: ... | OUT:` (2.4.1). Check the table against it before changing it.
+  task and opened PR to `.kit/costs/<session>.json`, and models.py adds a table of those. Check
+  the table against it before changing it.
 - **The weekly stop.** The kit mod reads the account's 7-day window from Claude Code
   (`session.usage().rateLimits`, the figure the status line's `rate_limits.seven_day` shows) at
   every spawn: from 90% it refuses any new subagent but `kit:verifier`, a resume or a fork, and
@@ -582,6 +581,17 @@ kit acts on:
   starts. Adapted from Google's Elephant-Goldfish Model (Apache-2.0), which runs five such
   passes on a design document before any code; the kit runs one, on a brief, only when the
   item deserves it.
+
+## The brief template
+
+Both kits write a brief from the template in `skills/lead/briefs.md` (2.4.4): OUTCOME, GOAL, HARD CASES,
+SCOPE | OUT, RULES, DONE WHEN, SHIP, and no line the worker would get right without. `kit:lead` adds
+`EXPECT` in the Agent prompt, for the watchdog. `items.py lint` flags a pasted checklist, a cut-off
+line or no `SCOPE: ... | OUT:` (2.4.1). `spec_gate.py` reads `HARD CASES` as part of the field before
+it, so write it right after GOAL. Briefs in the older format still pass. Rules for every piece of work
+go once in the project's `CLAUDE.local.md`, with the reason; a worker on Gemini, or in a worktree
+without the file, still gets them in its brief. In the Orca tests of December 2026, HARD CASES matched the old checklist brief's quality at
+9-30% less cost. The shorter template itself has not been measured.
 
 ## Outcome, depth and range
 
