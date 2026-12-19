@@ -10,9 +10,10 @@ cost a round before. Project specifics stay in its gitignored `CLAUDE.local.md`;
 - **Every brief: one branch in one worktree.** A thread writes only inside its own worktree, so
   a brief never asks it to create or work a second worktree or branch (a docs fix on another
   branch, a follow-up PR): a second branch is a second thread.
-- **A Sonnet implementer (the default):** one line, never the list: "answer the Sonnet checklist
-  at <absolute path of sonnet-checklist.md> in CHECKS; mark lines that do not apply n/a with a
-  word why".
+- **Every implementer:** what, not how. Under GOAL, `HARD CASES:` with the 2 to 4 concrete inputs
+  and expected results you foresee from reading the code (the input users really type, a second
+  site of the same bug, what must stay unchanged), never a generic list. A new interface gets its
+  exact shape (an object with `.inserted`, not "a report").
 - **A new database migration:** an upgrade test that starts from the previous schema, with rows
   in it, and runs the migration; the PR says how to roll back or roll forward if it fails in
   production.

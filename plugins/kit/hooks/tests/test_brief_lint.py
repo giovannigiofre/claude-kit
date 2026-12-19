@@ -125,7 +125,7 @@ def main():
         check(out.returncode == 2 and "cannot read" in out.stderr and "Traceback" not in out.stderr,
               f"lint on a missing file says so: {out.returncode} {out.stderr}")
 
-    # the instructions: the checklist lives in its own file, and leads point at it instead of pasting it
+    # the instructions: lint reads the old checklist from its own file, and no brief asks for it
     checklist = KIT / "skills" / "lead" / "sonnet-checklist.md"
     check(checklist.is_file(), "skills/lead/sonnet-checklist.md exists")
     body = checklist.read_text(encoding="utf-8") if checklist.is_file() else ""
@@ -133,8 +133,8 @@ def main():
           "the checklist file holds its six numbered lines")
     check("edge inputs that fit the code" in body, "edge inputs are the ones that fit the code")
     briefs = (KIT / "skills" / "lead" / "briefs.md").read_text(encoding="utf-8")
-    check("1. Each requirement" not in briefs and "sonnet-checklist.md" in briefs,
-          "briefs.md no longer holds the numbered checklist")
+    check("sonnet-checklist.md" not in briefs and "HARD CASES:" in briefs,
+          "briefs.md asks for HARD CASES, not the checklist")
     lead = (REPO / "orca" / "bot-skills" / "project-lead" / "SKILL.md").read_text(encoding="utf-8")
     check("sonnet-checklist.md" not in lead and "six lines under" not in lead and "HARD CASES:" in lead,
           "the Orca project lead briefs with HARD CASES, not the checklist (2026-12)")

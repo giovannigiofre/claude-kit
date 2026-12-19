@@ -36,16 +36,15 @@ at `medium`, a stronger reader than the writer it checks.
 
 | The brief | model | effort |
 | --- | --- | --- |
-| clear DONE WHEN and PLACES, low or medium risk: the default (its brief points to sonnet-checklist.md) | `sonnet` | `medium` |
+| clear DONE WHEN and PLACES, low or medium risk: the default | `sonnet` | `medium` |
 | a bug in existing code, a flaky test, a change that must find every caller or reader | `sonnet` | `high` |
 | high risk: auth, payments or money, a data migration or deletion, security, legal or tax rules | `opus` | `medium` |
 | large or reads two ways | fresh eyes first, then by the rows above | |
 | Sonnet failed review twice, or once not `scope=local` | `opus` | `medium` |
 | UI or visual work (`kit:designer`): judging a look from screenshots is where Opus and Sonnet differ most, and the owner's picks are the costly rounds | `opus` (its default) | `medium` |
 
-Why: on the owner's items of 5-6 December Opus cost $11.00 an item and Sonnet $1.29, and both of
-Sonnet's verifier FAILs passed on Opus in one round (`kit-coder report`; Sonnet had the smaller
-items). Anthropic starts both models at `medium` for agentic coding: Opus 5.5 at `medium` beats
+Why: Sonnet costs half of Opus per token and usually gets the smaller items; `models.py` shows the
+current dollars and first-review passes per model. Anthropic starts both models at `medium` for agentic coding: Opus 5.5 at `medium` beats
 Opus 5 at `high`, and Sonnet 5.5 at `low` is more likely to stop early or skip its checks, so no
 thread runs at `low`; `xhigh` and `max` only with a measured gain. Haiku is for read-only lookups,
 never for code.

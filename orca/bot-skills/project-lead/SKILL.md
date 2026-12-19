@@ -53,16 +53,20 @@ Orca workflow scripts live in `~/.local/share/claude-kit/bin/` beside `~/.local/
    - Prefer launching workers with `worker_launch.py` (it resolves `profiles.py`, applies
      `worker_settings.py apply` to keep Turn 1 slim, and always passes an explicit `--model`):
      `python3 ~/.local/share/claude-kit/bin/worker_launch.py --repo <project> --role coder_default --item <n> --name <wt> --spec-file .kit/specs/<item>.md`.
+   - Workers start without the `kit-llm` plugin. When the work changes a prompt, a tool schema, a
+     model or a provider call, the spec says: "Read
+     `~/.local/share/claude-kit/main/plugins/kit-llm/skills/llm-build/SKILL.md` and follow it." A
+     project that does this often keeps the plugin: kit.json `"orca": {"keep_plugins": ["kit-llm@claude-kit"]}`.
    - If launching manually, run `python3 ~/.local/share/claude-kit/bin/worker_settings.py apply <worktree> --repo <project>`
      first and resolve flags via `python3 ~/.local/share/claude-kit/bin/profiles.py --role <role> --repo <project>`
      for `coder_default`, `coder_heavy` (high-risk areas in SOUL.md or after two failed reviews), or
      `verifier`. Never omit `--model` on a worker (otherwise it silently inherits global Opus).
-   - Antigravity slots always run Gemini 4 Neon (`gemini-4-neon-medium`), never Claude or GPT (and
+   - Antigravity slots always run Gemini 4 Neon, at the level `profiles.py` returns, never Claude or GPT (and
      omit `--effort` when launching `--agent antigravity`).
    - Bots themselves stay on Opus with Claude Code's own auto-compact window (`worker_settings.py bot-settings` sets only `promptCacheTtl: "1h"`);
      never apply `disableClaudeAiConnectors` to bots.
-   - Subagents doing read-only exploration should pass `model: "sonnet"`, and simple `web-fetch`
-     subagents should pass `model: "haiku"` (or `"sonnet"`).
+   - Subagents doing read-only exploration should pass `model: "sonnet"`, and simple page
+     lookups `model: "haiku"` (or `"sonnet"`).
    - Fan out only when the parts split cleanly.
 
 ## Briefing for outcomes
@@ -81,7 +85,10 @@ Orca workflow scripts live in `~/.local/share/claude-kit/bin/` beside `~/.local/
   `python3 ~/.local/share/claude-kit/bin/pre_verify_gate.py --repo <worktree> --spec .kit/specs/<item>.md --pr <n>`.
   If it exits `1`, bounce the printed reasons directly back to the coder without spending verifier tokens.
 - Medium or high risk gets a verifier worker in a fresh context (read-only, resolved via
-  `profiles.py --role verifier --repo <project>`) before it reaches the owner. Require a
+  `profiles.py --role verifier --repo <project>`) before it reaches the owner. Its worker is a plain
+  session, not the `kit:verifier` agent, so its spec starts with: "Read
+  `~/.local/share/claude-kit/main/plugins/kit/agents/verifier.md` and follow it; never edit, commit,
+  push or merge; report in its format, NOT CHECKED and REVIEWED included." Also require a
   `SPEC DRIFT:` line in the verifier's brief so it reports any mismatch between the living spec and
   the diff. A FAIL goes back to the same worker.
 - **Record every verdict**: call
