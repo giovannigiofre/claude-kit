@@ -168,6 +168,10 @@ def model_checks(tmp):
     assert "usd" not in ss.usage_of(path), "an unpriced reply leaves the line without dollars"
     import models
     assert models.base_id("claude-opus-5[1m]") == "claude-opus-5" and models.base_id("claude-opus-5-5") == "claude-opus-5-5"
+    # the 5.6 models: same list prices as 5.5 (without a row, their threads had no dollars)
+    small = {"input_tokens": 1_000_000, "output_tokens": 100_000, "cache_read_input_tokens": 1_000_000}
+    assert round(models.dollars("claude-opus-5-6", small), 2) == 6.2 and round(models.dollars("claude-sonnet-5-6[1m]", small), 2) == 3.1
+    assert models.short("claude-sonnet-5-6") == "sonnet-5-6"
 
 
 def report_checks(tmp):

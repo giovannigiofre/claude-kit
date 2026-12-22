@@ -27,11 +27,13 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 # $ per million tokens: input, cache write 5 min, cache write 1 h, cache read, output.
-# platform.claude.com/docs/en/about-claude/pricing, 2026-12-06. Update with a new model.
+# platform.claude.com/docs/en/about-claude/pricing, 2026-12-22. Update with a new model.
 PRICES = {
     "claude-fable-5-2": (8.00, 10.00, 16.00, 0.20, 40.00),
+    "claude-opus-5-6": (4.00, 5.00, 8.00, 0.20, 20.00),
     "claude-opus-5-5": (4.00, 5.00, 8.00, 0.20, 20.00),
     "claude-opus-5": (5.00, 6.25, 10.00, 0.50, 25.00),
+    "claude-sonnet-5-6": (2.00, 2.50, 4.00, 0.10, 10.00),
     "claude-sonnet-5-5": (2.00, 2.50, 4.00, 0.10, 10.00),
     "claude-sonnet-5": (2.00, 2.50, 4.00, 0.20, 10.00),
     "claude-haiku-5-5": (0.10, 0.125, 0.20, 0.01, 0.50),

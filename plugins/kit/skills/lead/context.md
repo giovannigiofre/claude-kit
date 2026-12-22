@@ -44,7 +44,7 @@ warm. The kit sets two things:
   hour.
 - `experimental: {cacheTtl: 1h}` in the kit's implementer and verifier frontmatter. A thread waits
   10 to 25 minutes on a gate run, and the default subagent TTL is five minutes. A one-hour write
-  costs 2x and a read 0.05x (Opus 5.5, Sonnet 5.5), so it pays off from the second read. Compare the `cost` lines
+  costs 2x and a read 0.05x (Opus and Sonnet 5.5 and 5.6), so it pays off from the second read. Compare the `cost` lines
   (`cache_read`, `cache_write`) of items before and after.
 
 What empties the cache, so what to avoid in a long session:

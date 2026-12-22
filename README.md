@@ -269,7 +269,7 @@ Tests and evals: [docs/reference.md#develop](docs/reference.md#develop).
 
 ## Sources
 
-- Research behind this version (Anthropic's guides for Opus 5 and 5.5, the Claude Code team,
+- Research behind this version (Anthropic's guides for Opus 5 to 5.6 and Sonnet 5.6, the Claude Code team,
   measured studies of context files and instruction following, practitioners' loops); for 2.0,
   the 2026 studies on agent PRs, harness overhead and code decay. The papers and tools are
   listed in [CATALOG.md](CATALOG.md).

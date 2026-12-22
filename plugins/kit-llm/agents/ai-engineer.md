@@ -21,7 +21,7 @@ design or change anything:
 1. **Research the state of the art for this change**, with sources you open, not recall:
    - the provider's current docs for every model and API you touch (models, prices, limits,
      prompt caching, tool use, structured output, deprecations). For Claude, load the
-     `claude-api` skill when it is listed; else docs.anthropic.com. Others: their own docs;
+     `claude-api` skill when it is listed; else platform.claude.com/docs. Others: their own docs;
    - the provider's prompting or model guide for the model you will use;
    - for a method choice (RAG layout, agent loop, judge, eval design, prompt optimization): one to
      three recent sources (papers, provider engineering posts, a benchmark), dated, preferably the
