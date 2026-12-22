@@ -133,6 +133,26 @@ def test_profiles():
         check(u1.returncode != 0 and u2.returncode != 0, "profiles exits non-zero on unknown role/profile")
 
 
+def test_claude_models_are_aliases():
+    """Claude models are named by alias with an explicit effort, so a release reaches bots and
+    workers with no edit, and the Agent call accepts them; the writer is Sonnet, the reader Opus."""
+    data = profiles.load_profiles(ROOT / "orca" / "profiles.json")
+    entries = [e for p in data["presets"].values() for v in p.values() if isinstance(v, dict)
+               for e in (v, v.get("fallback")) if e]
+    for e in entries:
+        if e["agent"] == "claude":
+            check(e["model"] in ("opus", "sonnet") and e["effort"] == "medium", f"claude slot is an alias at medium ({e})")
+    cd = profiles.preset(data, "claude-default")
+    check([cd[r]["model"] for r in ("coder_default", "coder_heavy", "verifier")] == ["sonnet", "opus", "opus"],
+          "default coder on sonnet, heavy coder and verifier on opus")
+    agents = sorted([*ROOT.glob("plugins/*/agents/*.md"), *ROOT.glob("orca/agents/*.md")])
+    check(len(agents) >= 7, f"agent files found ({len(agents)})")
+    for path in agents:
+        head = path.read_text(encoding="utf-8").split("---", 2)[1].splitlines()
+        want = "sonnet" if path.stem == "implementer" else "opus"
+        check(f"model: {want}" in head and "effort: medium" in head, f"{path.stem} declares {want} at medium")
+
+
 def test_spec_gate():
     with tempfile.TemporaryDirectory() as t:
         tmp = Path(t).resolve()
@@ -805,6 +825,7 @@ if __name__ == "__main__":
         print("skip: no git")
         sys.exit(0)
     test_profiles()
+    test_claude_models_are_aliases()
     test_spec_gate()
     test_brief_template()
     test_goldfish()

@@ -38,7 +38,7 @@ the diff, a test or an eval result. Source keys are listed at the end.
 ## D. Structured output and grounding
 
 - [ ] Output that code reads is schema-constrained where the provider supports it, and always validated locally (Pydantic, Zod or equivalent) [SO]
-- [ ] Refusal, truncation (max tokens) and other stop reasons are handled explicitly [SO]
+- [ ] Refusal, truncation (max tokens) and other stop reasons are handled explicitly, also when the call returned 200 with a schema set: Claude 5.6 can stop with `schema_enforcement_failed`, whose output is discarded and retried a limited number of times [SO]
 - [ ] Every number or claim shown to the user traces to a tool result or source id; a code post-check (grounding guard) enforces it with a safe fallback [BEA, CTX]
 - [ ] Where exact source quotes matter, provider citations or quote-and-verify in code are used; provider limits are checked (some citation features can't be combined with structured output) [CIT]
 - [ ] RAG: retrieval is scored separately from generation, so a drop names its layer [EVALS, RAGAS]

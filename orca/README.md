@@ -58,6 +58,9 @@ as it is (the install says so): take the kit's changes into it by hand, or delet
   (`claude-default`, `neon-verifier`, `all-gemini`) plus per-repo overrides in `kit.json` (`orca.profile`,
   `orca.models`). Antigravity slots always use Gemini 4 Neon (the level is part of the model id, `gemini-4-neon-medium` in the shipped presets); configuring
   third-party `claude-*` or `gpt-*` models on `antigravity`/`agy` is rejected loudly.
+  Claude slots use the aliases `opus` and `sonnet`: Opus 5.6 and Sonnet 5.6 from Claude Code 2.1.354.
+  A bot chat opened on an older Opus keeps it, and gives it to its `opus` subagents: restart the chat
+  after `claude update` (docs/reference.md, "Which version an alias means").
 - `spec_gate.py`: zero-token pre-code spec gate (reuses `items.py brief_problems()`, grounds repo
   paths and `origin/<branch>` refs, classifies Traffic-Light tier `GREEN`/`YELLOW`/`RED`).
 - `pitfalls.py`: zero-token progressive-disclosure matcher (`match`, searching both `MEMORY.md` and

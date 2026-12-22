@@ -549,9 +549,9 @@ kit acts on:
   owner's ledger (`~/.local/share/claude-kit/coder-ledger.jsonl`, 5-6 December 2026): Opus 48
   items at $11.00 each, 2 verifier FAILs in 47; Sonnet 16 priced items at $1.29 each, 2 FAILs in
   17, both passed on Opus in one round; Sonnet got the smaller items, so the gap is an upper
-  bound. Anthropic's guidance: Opus 5.5 defaults to `medium`, which beats Opus 5 at `high` on
-  coding; Sonnet 5.5 starts at `medium` for agentic coding and at `low` is more likely to stop
-  early or skip verifying, so no thread runs at `low`; `xhigh` and `max` only with a measured gain
+  bound. Anthropic's guidance: start Opus 5.6 and Sonnet 5.6 at `medium`, the default of both;
+  Sonnet at `low` checks its work less, so no thread that writes code runs at `low` (read-only
+  scouts do); `xhigh` and `max` only with a measured gain
   ([effort](https://platform.claude.com/docs/en/build-with-claude/effort),
   [models](https://platform.claude.com/docs/en/about-claude/models/overview),
   [sub-agents](https://code.claude.com/docs/en/sub-agents),
@@ -567,6 +567,12 @@ kit acts on:
   at most every two minutes, and SessionEnd) writes its model, effort, dollars, agent type, Orca
   task and opened PR to `.kit/costs/<session>.json`, and models.py adds a table of those. Check
   the table against it before changing it.
+- **Which version an alias means.** The kit names models by alias (`opus`, `sonnet`), never by version:
+  the Agent call accepts only aliases, and an alias follows each release. `opus` is Opus 5.6 and
+  `sonnet` Sonnet 5.6 from Claude Code 2.1.354 (`claude update`). Two things hold a subagent or a
+  worker back: a session still on `claude-opus-5-5` gives its `opus` subagents 5.5 (same family as
+  the parent, same version), so restart a coordinator after an update; and a full model ID or an
+  `ANTHROPIC_DEFAULT_OPUS_MODEL` / `_SONNET_MODEL` in settings stays as written.
 - **The weekly stop.** The kit mod reads the account's 7-day window from Claude Code
   (`session.usage().rateLimits`, the figure the status line's `rate_limits.seven_day` shows) at
   every spawn: from 90% it refuses any new subagent but `kit:verifier`, a resume or a fork, and
@@ -1346,6 +1352,13 @@ asked for depth. `shape-goes-deeper-research`: 1.00 with the kit, 0.33 without (
 "done" as a judgment call). The same case with the kit but without the new step: 1.00 (one run on
 a 2-1 vote). Shape's brief format, with its DONE WHEN, carries the gain; the step added nothing
 measurable and was not shipped. Both cases stay as guards.
+
+The implementer's report (Sonnet 5.6 at `medium`, 2026-12-22, 3 runs per arm, about USD 1.10). Anthropic's
+Sonnet 5.6 guide says its final reports sometimes leave out important details and gives a sentence to
+add. A planted task (a gate test that already failed, a skipped test, a migration that could not be
+run, the same bug out of scope, a rounding choice) was reported in full by all six runs, with the
+guide's sentence and with the current "about 25 lines": the sentence only made reports about 40%
+longer (470 words against 329), so it was not added.
 
 Every new or changed kit piece (a skill, an agent rule, a hook that changes what the model sees)
 comes with a case that exercises it, run with and without that piece, 3 runs per arm, before it

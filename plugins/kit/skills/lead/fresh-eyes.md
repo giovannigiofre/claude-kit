@@ -44,9 +44,9 @@ at `medium`, a stronger reader than the writer it checks.
 | UI or visual work (`kit:designer`): judging a look from screenshots is where Opus and Sonnet differ most, and the owner's picks are the costly rounds | `opus` (its default) | `medium` |
 
 Why: Sonnet costs half of Opus per token and usually gets the smaller items; `models.py` shows the
-current dollars and first-review passes per model. Anthropic starts both models at `medium` for agentic coding: Opus 5.5 at `medium` beats
-Opus 5 at `high`, and Sonnet 5.5 at `low` is more likely to stop early or skip its checks, so no
-thread runs at `low`; `xhigh` and `max` only with a measured gain. Haiku is for read-only lookups,
+current dollars and first-review passes per model. Anthropic starts Opus 5.6 and Sonnet 5.6 at
+`medium`. Sonnet at `low` checks its work less, so no thread that writes code runs at `low`;
+read-only scouts and fresh-eyes readers do. `xhigh` and `max` only with a measured gain. Haiku is for read-only lookups,
 never for code.
 
 - An ambiguous item gets a better brief, not more effort or a bigger model.
