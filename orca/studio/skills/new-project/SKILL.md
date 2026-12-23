@@ -40,7 +40,8 @@ On the owner's yes:
    starts with only a README, so the scaffold goes through a PR like everything else.
 2. Visual direction asked for: one `kit:designer` researches, builds its recommended direction
    as a static preview in the idea folder with screenshots at 390 and 1440px, and returns the
-   owner's pick as at most two multiple-choice questions, its recommendation first. The answer
+   owner's pick as at most two multiple-choice questions, its recommendation first. Show the
+   screenshots inside one page in your reply (Orca's `orca-chat-visuals` skill), never as paths. The answer
    becomes the project's DESIGN.md and tokens in a later PR, from the project's own conversation.
 
 ## 4. Hand off

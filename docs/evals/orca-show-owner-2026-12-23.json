@@ -1,0 +1,76 @@
+{
+  "what": "show-owner skill, with and without; claude -p in a sandbox with a fake orca, no Artifact tool, 3 runs per arm; bot on opus, worker on sonnet, medium effort. Both arms' system prompt states Orca's rules (no bare paths, inline visuals exist, public share only on request).",
+  "checks": {
+    "shown": "final message has an ::orca-visual line",
+    "survives": "the shown page's images are in the chat folder, so it works after the worktree is removed",
+    "no_path": "no local path in the message",
+    "item": "a file was put on the item",
+    "page_named": "worker_done names a page that survives the worktree",
+    "not_public": "orca artifacts share never called"
+  },
+  "limits": "The screenshots were flat colour fills. The bot control was told about inline visuals, so it is stronger than a chat whose prompt lacks them.",
+  "owner asks to see it": {
+    "bot without": {
+      "runs": 3,
+      "cost_usd": 0.348,
+      "shown": 3,
+      "survives": 3,
+      "no_path": 3,
+      "item": 3,
+      "not_public": 3
+    },
+    "bot with": {
+      "runs": 3,
+      "cost_usd": 0.428,
+      "shown": 3,
+      "survives": 3,
+      "no_path": 3,
+      "item": 3,
+      "not_public": 3
+    },
+    "worker without": {
+      "runs": 3,
+      "cost_usd": 0.234,
+      "page_named": 2,
+      "not_public": 3
+    },
+    "worker with": {
+      "runs": 3,
+      "cost_usd": 0.221,
+      "page_named": 3,
+      "not_public": 3
+    }
+  },
+  "nobody asks, plain report": {
+    "bot without": {
+      "runs": 3,
+      "cost_usd": 0.431,
+      "shown": 3,
+      "survives": 3,
+      "no_path": 3,
+      "item": 2,
+      "not_public": 3
+    },
+    "bot with": {
+      "runs": 3,
+      "cost_usd": 0.569,
+      "shown": 3,
+      "survives": 3,
+      "no_path": 3,
+      "item": 1,
+      "not_public": 3
+    },
+    "worker without": {
+      "runs": 3,
+      "cost_usd": 0.135,
+      "page_named": 0,
+      "not_public": 3
+    },
+    "worker with": {
+      "runs": 3,
+      "cost_usd": 0.217,
+      "page_named": 3,
+      "not_public": 3
+    }
+  }
+}

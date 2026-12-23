@@ -23,6 +23,8 @@ Orca workflow scripts live in `~/.local/share/claude-kit/bin/` beside `~/.local/
      moved, new review comments) until the PR is ready: mergeable, review answered, local gate
      recorded on the head. You own the PR until then: nobody else watches it. Never merge: that is
      the coordinator's or the owner's call."
+   - Work the owner will want to see (a page, a chart, a report): the spec carries the line in the
+     `show-owner` skill's Workers section, so the worker hands you a page and not paths.
    - No automation that checks PRs every N minutes.
 
 2. **Read the past pitfalls (0 tokens)**:
@@ -92,7 +94,8 @@ Orca workflow scripts live in `~/.local/share/claude-kit/bin/` beside `~/.local/
   `python3 ~/.local/share/claude-kit/bin/handoff.py pack ...` only after 2 repeated identical
   failures (`--repeats 2`) or a real 90% subscription weekly usage limit (`--usage-pct 90`).
 - Tell the owner only when a PR is verified and green, or when a decision is his. Results and
-  links in a few Italian lines, never diffs.
+  links in a few Italian lines, never diffs. Anything visual goes as a page (the `show-owner` skill),
+  never a local path.
 - A decision goes on its item as Needs you: `--ask` one question, 2 to 4 `--option`, and
   `--recommended`.
 
@@ -109,6 +112,8 @@ Orca workflow scripts live in `~/.local/share/claude-kit/bin/` beside `~/.local/
   a merge: `orca worktree ps`.
 - For each workspace under you whose PR is merged or closed (check with `gh pr view <pr> -R <repo>`)
   and whose worker is done: `orca worktree rm --worktree path:<path> --delete-branch`.
+- First copy out any screenshot or page the owner has not seen yet (`show-owner`): it goes with the
+  workspace.
 - Never `--force`: if it refuses, leave it and mention it once. Never touch the main checkout,
   folder workspaces, or a workspace with a live worker or an open PR.
 
