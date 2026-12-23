@@ -4,6 +4,7 @@
 # checkout of origin/main for the routines, and moves nothing that belongs to Omnigent (it copies).
 # Copies the project bots' skills (bot-skills/*) into ~/.orca/bots/<project>/skills/, one folder per
 # skill, for each bot named after an Orca project; it never touches SOUL.md, MEMORY.md or bot.json.
+# The Growth bot gets only show-owner: it reports to the owner too, but leads no project.
 set -e
 HERE=$(cd "$(dirname "$0")" && pwd)
 D="$HOME/.local/share/claude-kit"; S="$HOME/Documents/studio"; KIT="${KIT_REPO:-$HOME/Documents/repositories/claude-kit}"
@@ -19,13 +20,19 @@ project_bots() {
     if echo "$PROJECTS" | sed 's#/*$##; s#.*/##' | grep -qxF "$n"; then echo "$n"; fi
   done | sort -u
 }
+install_skill() { # <bot folder name> <skill>
+  [ -f "$HERE/bot-skills/$2/SKILL.md" ] || return 0
+  t="$HOME/.orca/bots/$1/skills/$2"
+  if [ -n "$DRY" ]; then echo "bot skill $2 -> $t"; return 0; fi
+  mkdir -p "$HOME/.orca/bots/$1/skills"; rm -rf "$t"; cp -R "$HERE/bot-skills/$2" "$t"
+}
 install_bot_skills() {
   project_bots | while read -r n; do
-    for k in "$HERE"/bot-skills/*/; do
-      k=$(basename "$k"); t="$HOME/.orca/bots/$n/skills/$k"; [ -f "$HERE/bot-skills/$k/SKILL.md" ] || continue
-      if [ -n "$DRY" ]; then echo "bot skill $k -> $t"; continue; fi
-      mkdir -p "$HOME/.orca/bots/$n/skills"; rm -rf "$t"; cp -R "$HERE/bot-skills/$k" "$t"
-    done
+    for k in "$HERE"/bot-skills/*/; do install_skill "$n" "$(basename "$k")"; done
+  done
+  for b in "$HOME"/.orca/bots/*/; do
+    n=$(basename "$b"); [ -f "$b/bot.json" ] || continue
+    case "$n" in growth|Growth) install_skill "$n" show-owner ;; esac
   done
 }
 install_bot_settings() {
@@ -71,4 +78,4 @@ install_bot_settings
 # First install only: state from Omnigent. Never overwrites what is already here.
 if [ -d "$HOME/.omnigent/seo-growth" ] && [ ! -d "$D/seo-growth" ]; then cp -Rp "$HOME/.omnigent/seo-growth" "$D/seo-growth"; fi
 # Lessons live in the kit's ledger (~/.claude/kit-lessons); the old notes folder is folded by `lessons.py migrate`.
-echo "installed: $(ls "$HERE"/agents | wc -l | tr -d ' ') agents, Studio, $D, bot skills in: $(project_bots | tr '\n' ' ')"
+echo "installed: $(ls "$HERE"/agents | wc -l | tr -d ' ') agents, Studio, $D, bot skills in: $(project_bots | tr '\n' ' ')(Growth: show-owner only)"

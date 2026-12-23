@@ -2,7 +2,7 @@
 """orca/install.sh puts the kit's bot skills into each project bot, and only there.
 
 A project bot is a folder in ~/.orca/bots with a bot.json whose name is an Orca project's folder
-name; Studio and Growth never are. The install replaces only the kit's skill folder and leaves
+name; Studio and Growth never are, but Growth gets the show-owner skill. The install replaces only the kit's skill folder and leaves
 SOUL.md, MEMORY.md, bot.json and the bot's other skills alone. Runs install.sh in a temp HOME with
 a fake `orca` on PATH; no network, no tokens.
 
@@ -23,7 +23,8 @@ INSTALL = ROOT / "orca" / "install.sh"
 BOT_SKILLS = ROOT / "orca" / "bot-skills"
 SKILL = BOT_SKILLS / "project-lead" / "SKILL.md"
 COLAB_SKILL = BOT_SKILLS / "colab-operator" / "SKILL.md"
-EXPECTED_BOT_SKILLS = ("colab-operator", "project-lead")
+SHOW_SKILL = BOT_SKILLS / "show-owner" / "SKILL.md"
+EXPECTED_BOT_SKILLS = ("colab-operator", "project-lead", "show-owner")
 KIT = ROOT / "plugins" / "kit"
 FAILS = []
 
@@ -93,8 +94,9 @@ def test_dry_run():
               f"dry-run lists bot settings for all bots with bot.json: {ac_targets}")
         for skill_name in EXPECTED_BOT_SKILLS:
             targets = re.findall(rf"bot skill {re.escape(skill_name)} -> (\S+)", r.stdout)
-            check(sorted(Path(x).parts[-3] for x in targets) == ["antiriciclaggio", "ciaohost"],
-                  f"dry-run names only the project bots for {skill_name}: {targets}")
+            want = ["antiriciclaggio", "ciaohost"] + (["growth"] if skill_name == "show-owner" else [])
+            check(sorted(Path(x).parts[-3] for x in targets) == want,
+                  f"dry-run names only the right bots for {skill_name}: {targets}")
         check(snapshot(tmp) == before, "dry-run writes nothing")
 
 
@@ -134,7 +136,11 @@ def test_install():
               "the bot's other skills untouched")
         for n in ("studio", "growth", "randombot"):
             cur = {k: v for k, v in snapshot(bots / n).items() if not k.startswith(".claude")}
-            check(cur == untouched[n], f"{n} skills and files untouched (not a project bot)")
+            if n == "growth":
+                check(cur.pop("skills/show-owner/SKILL.md", None) == SHOW_SKILL.read_bytes(),
+                      "growth gets the kit's show-owner")
+                cur = {k: v for k, v in cur.items() if k not in ("skills", "skills/show-owner")}
+            check(cur == untouched[n], f"{n} other skills and files untouched (not a project bot)")
         check(snapshot(bots / "fiscometro") == untouched["fiscometro"], "fiscometro untouched (no bot.json)")
         check("ciaohost" in r.stdout and "antiriciclaggio" in r.stdout, "the summary names the bots")
         again = snapshot(bots)
@@ -251,6 +257,20 @@ def test_skill_paths_resolve():
         check(f"`{verb}`" in text and f"**{verb}" in learn, f"kit:learn has `{verb}`")
 
 
+def test_show_owner_skill():
+    text = SHOW_SKILL.read_text(encoding="utf-8")
+    m = re.match(r"^---\nname: show-owner\ndescription: (.+)\n---\n", text)
+    check(m is not None and len(m.group(1)) <= 1024 and ": " not in m.group(1),
+          "show-owner frontmatter is a name and a plain one-line description")
+    check(text.count("\n") <= 80, f"show-owner stays short ({text.count(chr(10))} lines)")
+    check("makes a public link" in text and "only when the owner explicitly asks" in text,
+          "show-owner says orca artifacts share is public and needs the owner's explicit ask")
+    path = "~/.local/share/claude-kit/main/orca/bot-skills/show-owner/SKILL.md"
+    check(path in text, "the spec line for workers names the skill by its path in the kit checkout")
+    check("`show-owner`" in SKILL.read_text(encoding="utf-8"), "project-lead points to show-owner")
+    check(not list((ROOT / "plugins").rglob("show-owner")), "show-owner lives only under orca/")
+
+
 if __name__ == "__main__":
     if shutil.which("git") is None:
         print("skip: no git")
@@ -260,5 +280,6 @@ if __name__ == "__main__":
     test_profiles_survive_update()
     test_skill_paths_resolve()
     test_colab_operator_skill()
+    test_show_owner_skill()
     print(f"\n{'FAILED: ' + str(len(FAILS)) if FAILS else 'all passed'}")
     sys.exit(1 if FAILS else 0)
