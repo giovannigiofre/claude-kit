@@ -15,8 +15,10 @@ How it runs work (spec-first `.kit/specs/<item>.md`, `pitfalls.py` `match`/`comp
 `record_outcome.py`, `claude_under_90_precheck.sh`, PRs and `pr_wait.py`, specs from the kit's one brief template (`skills/lead/briefs.md`),
 verifiers, after a merge, workspace cleanup, overnight, lessons) lives in `bot-skills/project-lead/SKILL.md`,
 headless Google Colab CPU/GPU/TPU operations live in `bot-skills/colab-operator/SKILL.md`, and how
-to show the owner anything visual (a private page, never a local path or an unasked public link)
-lives in `bot-skills/show-owner/SKILL.md`, which Growth gets too.
+to show the owner anything visual and get the decision back (a private Claude artifact with the choices
+in it, never a local path or an unasked public link) lives in `bot-skills/show-owner/SKILL.md`, which Growth gets too.
+Artifacts need the owner's switch: Orca's settings, native chat section, **Claude Artifacts** (off by
+default; Orca says it adds context to every request, for every Claude chat). The kit never turns it on.
 `sh orca/install.sh` copies `profiles.json`, `scripts/*.sh`, `scripts/*.py` into
 `~/.local/share/claude-kit/`, sets `promptCacheTtl: "1h"` on every bot via `worker_settings.py bot-settings` (Claude Code's own
 auto-compact window, the kit's old `autoCompactWindow: 150000` removed; bots stay on Opus with
