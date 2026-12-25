@@ -137,8 +137,9 @@ def test_install():
         for n in ("studio", "growth", "randombot"):
             cur = {k: v for k, v in snapshot(bots / n).items() if not k.startswith(".claude")}
             if n == "growth":
-                check(cur.pop("skills/show-owner/SKILL.md", None) == SHOW_SKILL.read_bytes(),
-                      "growth gets the kit's show-owner")
+                for f in ("SKILL.md", "decision.html"):
+                    check(cur.pop(f"skills/show-owner/{f}", None) == (SHOW_SKILL.parent / f).read_bytes(),
+                          f"growth gets the kit's show-owner {f}")
                 cur = {k: v for k, v in cur.items() if k not in ("skills", "skills/show-owner")}
             check(cur == untouched[n], f"{n} other skills and files untouched (not a project bot)")
         check(snapshot(bots / "fiscometro") == untouched["fiscometro"], "fiscometro untouched (no bot.json)")
@@ -265,6 +266,14 @@ def test_show_owner_skill():
     check(text.count("\n") <= 80, f"show-owner stays short ({text.count(chr(10))} lines)")
     check("makes a public link" in text and "only when the owner explicitly asks" in text,
           "show-owner says orca artifacts share is public and needs the owner's explicit ask")
+    check("Never turn it on yourself" in text, "the Claude Artifacts switch stays the owner's")
+    check("orca bot item set <n> --status needs-you" in text and "`not_armed`" in text,
+          "a page that asks always has a question on its item, and says what an unarmed page does")
+    page = (SHOW_SKILL.parent / "decision.html").read_text(encoding="utf-8")
+    check('data-wakes="no"' in page and 'wakes === "yes" && comments' in page,
+          "the template sends to Claude only once the wake is armed")
+    option = "Ho risposto nella pagina"
+    check(f"--option '{option}'" in text and f"«{option}»" in page, "the page and the item name the same button")
     path = "~/.local/share/claude-kit/main/orca/bot-skills/show-owner/SKILL.md"
     check(path in text, "the spec line for workers names the skill by its path in the kit checkout")
     check("`show-owner`" in SKILL.read_text(encoding="utf-8"), "project-lead points to show-owner")

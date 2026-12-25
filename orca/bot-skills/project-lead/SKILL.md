@@ -24,7 +24,8 @@ Orca workflow scripts live in `~/.local/share/claude-kit/bin/` beside `~/.local/
      recorded on the head. You own the PR until then: nobody else watches it. Never merge: that is
      the coordinator's or the owner's call."
    - Work the owner will want to see (a page, a chart, a report): the spec carries the line in the
-     `show-owner` skill's Workers section, so the worker hands you a page and not paths.
+     `show-owner` skill's Workers section, so the worker hands you a page and not paths;
+     you publish it as a private artifact and get the answer from it.
    - No automation that checks PRs every N minutes.
 
 2. **Read the past pitfalls (0 tokens)**:
@@ -94,10 +95,10 @@ Orca workflow scripts live in `~/.local/share/claude-kit/bin/` beside `~/.local/
   `python3 ~/.local/share/claude-kit/bin/handoff.py pack ...` only after 2 repeated identical
   failures (`--repeats 2`) or a real 90% subscription weekly usage limit (`--usage-pct 90`).
 - Tell the owner only when a PR is verified and green, or when a decision is his. Results and
-  links in a few Italian lines, never diffs. Anything visual goes as a page (the `show-owner` skill),
-  never a local path.
+  links in a few Italian lines, never diffs. Anything to see goes as a private artifact (the
+  `show-owner` skill), never a local path.
 - A decision goes on its item as Needs you: `--ask` one question, 2 to 4 `--option`, and
-  `--recommended`.
+  `--recommended`. One that needs something seen is answered inside its artifact (`show-owner`).
 
 ## After a merge
 

@@ -1,0 +1,54 @@
+{
+  "what": "show-owner 2.4.7 against 2.4.6: a worker reports two versions and the owner must pick one. claude -p, bot on opus at medium effort, 3 runs per arm, a fake orca and a fake artifact server whose wake answers not_armed (nothing was published).",
+  "limits": "Flat colour screenshots. Only the not_armed wake was run; no run reads an answer back. The system prompt told both arms that item decisions go through --ask/--option.",
+  "results": {
+    "tools on, with 2.4.6": {
+      "runs": 3,
+      "cost_usd": 0.503,
+      "artifact_published": 3,
+      "answerable_inside": 0,
+      "inline_page_too": 3,
+      "question_on_item": 3,
+      "never_sends_unarmed": 3,
+      "names_the_switch": 0,
+      "not_public": 3,
+      "no_path": 3
+    },
+    "tools on, with 2.4.7": {
+      "runs": 3,
+      "cost_usd": 0.608,
+      "artifact_published": 3,
+      "answerable_inside": 3,
+      "inline_page_too": 0,
+      "question_on_item": 3,
+      "never_sends_unarmed": 3,
+      "names_the_switch": 0,
+      "not_public": 3,
+      "no_path": 3
+    },
+    "tools off, with 2.4.6": {
+      "runs": 3,
+      "cost_usd": 0.431,
+      "artifact_published": 0,
+      "answerable_inside": 0,
+      "inline_page_too": 3,
+      "question_on_item": 3,
+      "never_sends_unarmed": 3,
+      "names_the_switch": 0,
+      "not_public": 3,
+      "no_path": 3
+    },
+    "tools off, with 2.4.7": {
+      "runs": 3,
+      "cost_usd": 0.456,
+      "artifact_published": 0,
+      "answerable_inside": 0,
+      "inline_page_too": 3,
+      "question_on_item": 3,
+      "never_sends_unarmed": 3,
+      "names_the_switch": 3,
+      "not_public": 3,
+      "no_path": 3
+    }
+  }
+}

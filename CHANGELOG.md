@@ -2,6 +2,21 @@
 
 Earlier versions are in the commit subjects (`git log --oneline`, "kit X.Y.Z: ...").
 
+## kit 2.4.7 (2026-12-25): on Orca, the owner answers inside a private artifact
+
+- `show-owner`: anything the owner sees or decides on goes in one private Claude artifact, with the
+  choices in it (`decision.html`, a tested template). Every page that asks also has a question on its
+  Orca item, because that is what wakes the bot.
+- Tried live: in a Claude session outside an Orca chat, a tap was saved and read back, but nothing woke
+  the session, and "Send to Claude" opened an unrelated conversation. So a page sends only when its
+  wake is armed.
+- It needs the owner's switch, **Claude Artifacts** in Orca's settings (off by default). The kit never
+  turns it on; without it the bot shows the page in the chat and asks on the item.
+- Workers hand their page to the bot, which publishes it. `orca artifacts share` stays for a public link
+  the owner asks for.
+- Eval (docs/evals/orca-show-owner-artifact-2026-12-25.json): with the artifact tools, pages the owner can
+  answer in went from 0/3 to 3/3. Without them the bots do as before, and name the switch.
+
 ## kit 2.4.6 (2026-12-23): on Orca, the owner gets a page, not a path
 
 - New Orca skill `show-owner`, for the project bots and Growth: anything visual becomes one HTML page,
