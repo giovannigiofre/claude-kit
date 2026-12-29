@@ -165,7 +165,16 @@ def model_checks(tmp):
     assert use["usd"] == 14.2, use
     rows.append(reply("c", "some-other-model", "low", big))
     path.write_text("".join(json.dumps(r) + "\n" for r in rows))
-    assert "usd" not in ss.usage_of(path), "an unpriced reply leaves the line without dollars"
+    use = ss.usage_of(path)
+    assert use["usd"] == 14.2 and use["unpriced"] == 1, f"an unpriced reply counts as zero, and shows: {use}"
+    none = {"input_tokens": 0, "output_tokens": 0}
+    rows[2:] = [reply(f"s{n}", "<synthetic>", "", none) for n in range(3)]
+    path.write_text("".join(json.dumps(r) + "\n" for r in rows))
+    use = ss.usage_of(path)
+    assert use["usd"] == 14.2 and use["model"] == "claude-sonnet-5-5" and "unpriced" not in use, \
+        f"Claude Code's own notices cost nothing, are not the session's model and wipe nothing: {use}"
+    path.write_text(json.dumps(reply("c", "some-other-model", "low", big)) + "\n")
+    assert "usd" not in ss.usage_of(path), "with no priced reply there is no figure, not $0"
     import models
     assert models.base_id("claude-opus-5[1m]") == "claude-opus-5" and models.base_id("claude-opus-5-5") == "claude-opus-5-5"
     # the 5.6 models: same list prices as 5.5 (without a row, their threads had no dollars)
@@ -256,6 +265,98 @@ def worker_cost_checks(tmp):
     assert (path.parent / "sess-2.json").exists(), "a record under Orca"
 
 
+def outcome_checks(tmp):
+    """outcomes.py through worker_cost.py: each worker_done of an Orca worker leaves one ledger row,
+    with no bot involved, and nothing is written twice."""
+    sys.path.insert(0, str(SCRIPT.parent))
+    import outcomes
+    import worker_cost
+    repo, ledger, old_env = Path(tmp).resolve() / "ledger-repo", Path(tmp) / "share" / "outcomes.jsonl", dict(os.environ)
+    (repo / ".kit" / "specs").mkdir(parents=True)
+    git = lambda *a: subprocess.run(["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t", *a],
+                                    check=True, capture_output=True, text=True).stdout.strip()
+    git("init", "-q")
+
+    def commit(text):
+        git("commit", "-q", "--allow-empty", "-m", text)
+        return git("rev-parse", "HEAD")
+
+    first = commit("first try")
+    orca = Path(tmp) / "orca"  # the local Orca: task -> bot item -> its number
+    orca.write_text("#!/bin/sh\ncase \"$2\" in\n"
+                    "dispatch-show) echo '{\"result\": {\"dispatch\": {\"origin_ref\": \"bot-item:u-1\"}}}';;\n"
+                    "item) echo '{\"result\": {\"item\": {\"number\": 341}}}';;\nesac\n")
+    orca.chmod(0o755)
+    os.environ.update(KIT_ORCA_OUTCOMES=str(ledger), ORCA_CLI_COMMAND=str(orca))
+    usage = {"input_tokens": 1_000_000, "output_tokens": 0}
+
+    def said(n, model="claude-sonnet-5-5"):
+        return {"type": "assistant", "timestamp": f"2026-12-23T10:{n:02d}:00.000Z", "effort": "high", "cwd": str(repo),
+                "message": {"id": f"m{n}", "model": model, "content": [], "usage": usage}}
+
+    def send(n, subject, body="'one. two.'", more="--outcome succeeded"):
+        return {"type": "assistant", "timestamp": f"2026-12-23T10:{n:02d}:30.000Z", "cwd": str(repo), "message": {"id": f"d{n}", "content": [
+            {"type": "tool_use", "id": f"w{n}", "name": "Bash", "input": {"command":
+             f"git status\norca orchestration send --from orca_session_id:x --type worker_done --subject {subject} --body {body} --task-id task_{n} {more}"}}]}}
+
+    def stop(session, brief, rows, event="Stop"):
+        path = Path(tmp) / f"{session}.jsonl"
+        head = user(f"You are a dispatched worker.\nYour task ID is: task_a\n=== TASK ===\n{brief}")
+        path.write_text("".join(json.dumps(r) + "\n" for r in [head, *rows]))
+        worker_cost.record(repo, {"session_id": session, "transcript_path": str(path), "hook_event_name": event}, environ={})
+        return outcomes.read_rows(ledger)
+
+    try:
+        spec = repo / ".kit" / "specs" / "341.md"
+        spec.write_text("# Prices\n\nOUTCOME: x\n")
+        coder = [said(1), send(2, "'Prices done'"), result("w2", "sent")]
+        stop("coder-01", spec.read_text(), coder)
+        assert not ledger.exists() and not ledger.parent.exists(), "no Orca part installed: nothing is written"
+        ledger.parent.mkdir()
+        old = {"ts": "2026-12-19T10:00:00+0100", "repo": "/nowhere/ledger-repo", "item": "341", "verdict": "fail", "role": "verifier",
+               "agent": "claude", "model": "opus", "effort": "high", "cost_usd": None, "defect": None, "defect_key": None}
+        ledger.write_text(json.dumps(old) + "\nnot json\n")
+        # 1: the coder's row, whatever its bot remembers; a synthetic reply does not empty the cost
+        [_, row] = stop("coder-01", spec.read_text(), [said(0, "<synthetic>"), *coder], "SessionEnd")
+        assert (row["verdict"], row["role"], row["item"], row["cost_usd"], row["round"], row["commit"], row["spec"], row["source"]) == \
+            ("done", "worker", "341", 2.0, 0, first, str(spec), "hook"), row
+        assert set(outcomes.FIELDS) <= set(row) and row["repo"] == str(repo.resolve()), row
+        assert len(stop("coder-01", spec.read_text(), coder, "SessionEnd")) == 2, "the same worker_done is one row"
+        # 2: its verifier fails it: the defect is there even when nobody types it
+        reader = "Read `x/agents/verifier.md` and follow it."
+        fail = [said(3), send(4, f"'FAIL on {first[:9]}: it'\\''s two totals'"), result("w4", "sent")]
+        row = stop("reader-1", reader, fail)[-1]
+        assert (row["verdict"], row["role"], row["commit"], row["round"]) == ("fail", "verifier", first, 0), row
+        assert "it's two totals" in row["defect"] and row["defect_key"], row
+        # 3: the fix, a worker_done right after the last record (inside the throttle), is round 1
+        second = commit("the fix")
+        now = {"timestamp": time.strftime("%Y-%m-%dT%H:%M:%S.999Z", time.gmtime(time.time() + 2))}
+        row = stop("coder-01", spec.read_text(), [*coder, said(5), {**send(6, "'Fixed'"), **now}, result("w6", "sent")])[-1]
+        assert (row["verdict"], row["round"], row["commit"], row["cost_usd"]) == ("done", 1, second, 4.0), row
+        # 4: a refused send, a mention and a failed worker
+        body = Path(tmp) / "body.md"
+        body.write_text("VERDICT: PASS\nREVIEWED: " + second)
+        mention = call("e1", "Bash", {"command": "echo '--type worker_done' > note.md"})
+        refused = result("w7", "no such run")
+        refused["message"]["content"][0]["is_error"] = True
+        rows = stop("reader-2", reader, [said(6), mention, send(7, "'FAIL: x'"), refused,
+                                         send(8, "'Read again'", f'"$(cat {body})"'), result("w8", "sent")])
+        assert [r["verdict"] for r in rows if r.get("session") == "reader-2"] == ["pass"], rows
+        assert rows[-1]["commit"] == second and rows[-1]["round"] == 1, rows[-1]
+        row = stop("coder-02", "unknown brief", [said(9), send(10, "'No access'", more="--outcome failed"), result("w10", "sent")])[-1]
+        assert row["verdict"] == "not_done" and row["spec"] == "", row
+        row = stop("reader-3", "Read the branch.", [said(11), send(12, "'PASS'", f"'I read {first[:9]}..{second[:9]} again.'"),
+                                                     result("w12", "sent")])[-1]
+        assert (row["role"], row["verdict"], row["commit"]) == ("verifier", "pass", second), row
+        for subject, want in (("PASS: both points closed", "pass"), ("Year income PASS, annual file FAIL", "fail"),
+                              ("PR #1158 FAIL at a91cbe823", "fail"), ("Legal reading: 3 corrections", "unclear"),
+                              ("VERDICT: CANNOT_VERIFY", "cannot_verify")):
+            assert outcomes.verdict_of(subject, "") == want, subject
+    finally:
+        os.environ.clear()
+        os.environ.update(old_env)
+
+
 def main():
     with tempfile.TemporaryDirectory() as tmp:
         server = dict(result("t0", "Command running in background"), toolUseResult={"backgroundTaskId": "bsrv"})
@@ -289,6 +390,7 @@ def main():
         model_checks(tmp)
         report_checks(tmp)
         worker_cost_checks(tmp)
+        outcome_checks(tmp)
     # the verifier's report since 1.16: a QUESTIONS block ends the PROBLEMS block (a question is not a
     # problem), and a preflight stop carries its reason after CANNOT_VERIFY
     sys.path.insert(0, str(SCRIPT.parent))

@@ -88,8 +88,12 @@ Orca workflow scripts live in `~/.local/share/claude-kit/bin/` beside `~/.local/
   push or merge; report in its format, NOT CHECKED and REVIEWED included." Also require a
   `SPEC DRIFT:` line in the verifier's brief so it reports any mismatch between the living spec and
   the diff. A FAIL goes back to the same worker.
-- **Record every verdict**: call
-  `python3 ~/.local/share/claude-kit/bin/record_outcome.py --repo <project> --item <item> --verdict <pass|fail|cannot_verify> --role <role> --agent <agent> --model <model> --effort <effort> [--cost-usd <n>] [--defect "..." --log-lesson]`.
+- **Verdicts record themselves**: a Claude worker's own hook writes its verdict or result, cost, round,
+  commit and spec to the outcome ledger when it sends `worker_done`. A verifier's subject says PASS or
+  FAIL: ask for it in the spec. Record by hand only a verdict no Claude worker sent (a verifier on
+  Gemini or OpenCode, the pre-verifier rail, your own reading):
+  `python3 ~/.local/share/claude-kit/bin/record_outcome.py --repo <project> --item <item> --verdict <pass|fail|cannot_verify> --role <role> --agent <agent> --model <model> --effort <effort> --commit <sha> --spec <path> [--task <task id>] [--defect "..." --log-lesson]`.
+  A `fail` needs its `--defect`.
 - **No virtual budgets**: never fail, block, pause, or stop a productive worker over a virtual
   dollar amount or tool-count cap (`handoff.py telemetry` is advisory only). Use
   `python3 ~/.local/share/claude-kit/bin/handoff.py pack ...` only after 2 repeated identical

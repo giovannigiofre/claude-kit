@@ -565,7 +565,11 @@ kit acts on:
   model, implementer and verifier dollars per item, and dollars per merged PR (an archived item
   whose LOG names a PR). A session Orca starts as a worker has no item: `worker_cost.py` (Stop,
   at most every two minutes, and SessionEnd) writes its model, effort, dollars, agent type, Orca
-  task and opened PR to `.kit/costs/<session>.json`, and models.py adds a table of those. Check
+  task and opened PR to `.kit/costs/<session>.json`, and models.py adds a table of those. A reply
+  without a price counts as zero (`unpriced` counts those of a real model; Claude Code's own
+  `<synthetic>` notices are left out). The same hook adds one row per `worker_done` to the outcome
+  ledger, `~/.local/share/claude-kit/orca-outcomes.jsonl`: item, verdict, defect, round, commit, spec
+  and cost (`outcomes.py`; `record_outcome.py` is for verdicts no Claude worker sent). Check
   the table against it before changing it.
 - **Which version an alias means.** The kit names models by alias (`opus`, `sonnet`), never by version:
   the Agent call accepts only aliases, and an alias follows each release. `opus` is Opus 5.6 and

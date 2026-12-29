@@ -86,5 +86,8 @@ as it is (the install says so): take the kit's changes into it by hand, or delet
   dollar or tool-count budgets) and `pack` for real stuck loops (`--repeats 2`) or 90% weekly limits.
 - `drift_precheck.py`: zero-token precheck for `routines/drift-audit.md` (dead spec->code paths,
   broken links, code without spec updates, stale specs).
-- `record_outcome.py`: appends worker verdicts (`pass`, `fail`, `cannot_verify`) to
+- `record_outcome.py`: appends a verdict (`pass`, `fail`, `cannot_verify`) by hand to
   `~/.local/share/claude-kit/orca-outcomes.jsonl` and optionally logs repeated defects via `lessons.py`.
+  Claude workers do not need it: the kit's Stop hook writes one row per `worker_done`
+  (`plugins/kit/hooks/scripts/outcomes.py`, which describes every field). A `fail` without `--defect` is
+  refused; cost, round, commit and spec are filled in when a worker's own record matches.

@@ -10,7 +10,9 @@ calls, active minutes, the model most replies ran on, the last effort, list-pric
 the Orca task id from the worker's preamble, the last PR its `gh pr create` opened, and `ended`
 (epoch seconds). Each Stop rewrites it with the total so far, at most once per THROTTLE seconds,
 and SessionEnd always: a worker that goes idle after worker_done and is closed later still has
-its record from the Stop that ended its turn.
+its record from the Stop that ended its turn. A Stop right after a new `worker_done` is never
+skipped: that is when the worker's row goes into the outcome ledger (outcomes.py), so no worker
+depends on its bot remembering to record it.
 
 Silent, and nothing outside Orca, in a subagent, or in a project that has not opted in
 (kitlib.load_config). Standard library only.
@@ -27,6 +29,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import kitlib  # noqa: E402
 
 THROTTLE = 120  # seconds between two Stop rewrites of the same record
+TAIL = 512 * 1024  # bytes of the transcript searched for a new worker_done
 TASK = re.compile(r"Your task ID is: (task_\w+)")
 PULL = re.compile(r"github\.com/[\w.-]+/[\w.-]+/pull/(\d+)")
 
@@ -86,8 +89,29 @@ def kind(data, worker, environ=None):
     return "orca-worker" if worker else "orca-session"
 
 
+def done_since(path, since):
+    """True when the end of the transcript holds a worker_done sent after `since` (epoch seconds)."""
+    import outcomes
+    try:
+        with open(path, "rb") as f:
+            f.seek(max(0, os.path.getsize(path) - TAIL))
+            lines = f.read().decode("utf-8", "replace").splitlines()
+    except OSError:
+        return False
+    for line in lines:
+        if "worker_done" in line:
+            try:
+                row = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(row, dict) and (outcomes.seconds(row.get("timestamp")) or 0) > since:
+                return True
+    return False
+
+
 def record(root, data, environ=None, now=None):
-    """Write the session's record; returns its path, or None when there is nothing to write."""
+    """Write the session's record, and a worker's rows in the outcome ledger; returns the record's
+    path, or None when there is nothing to write."""
     now = time.time() if now is None else now
     session = re.sub(r"[^\w-]", "", str(data.get("session_id") or ""))
     transcript = data.get("transcript_path")
@@ -97,7 +121,8 @@ def record(root, data, environ=None, now=None):
     target = kitlib.state_dir(main) / "costs" / f"{session}.json"
     if data.get("hook_event_name") == "Stop":
         try:
-            if now - target.stat().st_mtime < THROTTLE:
+            written = target.stat().st_mtime
+            if now - written < THROTTLE and not done_since(transcript, written):
                 return None
         except OSError:
             pass
@@ -115,6 +140,12 @@ def record(root, data, environ=None, now=None):
         kitlib.exclude_dir(main, target.parent.relative_to(main).as_posix())
     except ValueError:
         pass
+    if worker:
+        try:
+            import outcomes
+            outcomes.file_worker(main, root, transcript, rec)
+        except Exception:  # measurement only: never in the worker's way
+            pass
     return target
 
 
