@@ -308,13 +308,18 @@ def from_transcript_any(path):
     return brief, handback or said
 
 
-def usage_of(path):
+def usage_of(path, until=None):
     """A thread's token use from its transcript: {"in", "out", "cache_read", "cache_write", "tools",
     "minutes"}, or None when the transcript holds no usage record. Claude Code writes one line per
     content block of a reply, each carrying the whole reply's usage, so a reply is counted once by
     its message id (else its request id). Also "model" (the one most replies ran on), "effort" (the
-    last level a request was sent with) and "usd", the list price at this moment (models.dollars;
-    absent when a model has no price), so the next review can compare models and levels."""
+    last level a request was sent with) and "usd", the list price at this moment (models.dollars), so
+    the next review can compare models and levels. A reply without a price counts as zero and the
+    rest of the cost stays: Claude Code writes its own notices (an API error, a usage limit) as
+    replies of the model `<synthetic>`, and one of them used to wipe the dollars of a whole session
+    (14 of 53 workers, December 2026). "unpriced" counts the replies of a real model that has no
+    price, so a partial figure shows; with no priced reply at all there is no "usd".
+    `until` (a transcript timestamp) leaves out what came after it."""
     replies, tools, stamps, models, effort = {}, set(), [], {}, ""
     try:
         with open(path, encoding="utf-8", errors="replace") as f:
@@ -326,6 +331,8 @@ def usage_of(path):
                 if not isinstance(row, dict):
                     continue
                 stamp = row.get("timestamp")
+                if until and isinstance(stamp, str) and stamp > until:
+                    continue
                 if isinstance(stamp, str):
                     stamps.append(stamp)
                 message = row.get("message")
@@ -350,11 +357,16 @@ def usage_of(path):
         from models import dollars
     except Exception:
         dollars = lambda *_: None
-    usd = 0.0
+    usd, unpriced = None, 0
     for u, model in replies.values():
+        if model == SYNTHETIC:
+            continue
         models[model] = models.get(model, 0) + 1
         d = dollars(model, u)
-        usd = None if d is None or usd is None else usd + d
+        if d is None:
+            unpriced += bool(model)  # a reply that names no model says nothing about the price list
+        else:
+            usd = (usd or 0.0) + d
 
     # active time, not the span: a thread resumed for a second round showed 28.7 minutes for about
     # 15 of work, the hour between its rounds included. Each gap between entries counts up to IDLE_CAP.
@@ -374,9 +386,10 @@ def usage_of(path):
     return {"in": total("input_tokens"), "out": total("output_tokens"), "cache_read": total("cache_read_input_tokens"),
             "cache_write": total("cache_creation_input_tokens"), "tools": len(tools), "minutes": minutes,
             "model": max(models, key=models.get) if models else "", "effort": effort,
-            **({"usd": round(usd, 2)} if usd is not None else {})}
+            **({"usd": round(usd, 2)} if usd is not None else {}), **({"unpriced": unpriced} if unpriced else {})}
 
 
+SYNTHETIC = "<synthetic>"  # the model of a notice Claude Code wrote itself: no request, no tokens
 IDLE_CAP = 300  # seconds: a longer gap between two transcript entries counts as five minutes
 
 
@@ -392,7 +405,7 @@ def file_cost(root, transcript, agent_id="", agent_type=""):
         if not use:
             return
         note = " ".join(f"{k}={use[k]}" for k in ("in", "out", "cache_read", "cache_write", "tools", "minutes",
-                                                   "model", "effort", "usd") if use.get(k) not in (None, ""))
+                                                   "model", "effort", "usd", "unpriced") if use.get(k) not in (None, ""))
         note += f" agent={agent_id}" if agent_id else ""
         note += f" type={agent_type}" if agent_type else ""
         log = items.find(root, item_id) / "LOG.md"

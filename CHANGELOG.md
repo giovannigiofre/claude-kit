@@ -2,6 +2,19 @@
 
 Earlier versions are in the commit subjects (`git log --oneline`, "kit X.Y.Z: ...").
 
+## kit 2.4.8 (2026-12-29): every Orca worker's cost and outcome is recorded, by itself
+
+- The outcome ledger no longer depends on the bot. Recording a verdict was a step in the project-lead
+  skill; when a long bot chat was compacted, the summary dropped it, and on 23 December no verdict was
+  recorded. Now the worker's own Stop hook writes one row per `worker_done` (`outcomes.py`).
+- One `<synthetic>` reply (a notice Claude Code writes itself) emptied the cost of the whole session. A
+  reply without a price now counts as zero; `unpriced` says how many were from a real model.
+- Rows also carry fix round, commit, spec path and cost. Older rows stay as they are and are still read.
+- `record_outcome.py` refuses a `fail` without `--defect`, fills in cost, round, commit and spec when a
+  worker's record matches, and resolves `--repo <name>` to the project (it stored a folder that does not
+  exist). It is now only for verdicts no Claude worker sent.
+- Measurement only: nothing here stops, blocks or fails an agent.
+
 ## kit 2.4.7 (2026-12-25): on Orca, the owner answers inside a private artifact
 
 - `show-owner`: anything the owner sees or decides on goes in one private Claude artifact, with the

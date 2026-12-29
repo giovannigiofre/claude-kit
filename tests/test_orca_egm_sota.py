@@ -21,6 +21,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -576,6 +577,49 @@ def test_record_outcome():
         rows = [json.loads(ln) for ln in out_jsonl.read_text(encoding="utf-8").splitlines() if ln.strip()]
         check(len(rows) == 3 and [r["verdict"] for r in rows] == ["pass", "fail", "fail"],
               "outcomes JSONL contains all 3 recorded rows")
+
+        # a fail without its defect is refused and leaves no row
+        for extra in ((), ("--defect", "  ")):
+            r4 = run_cli("record_outcome.py", "--verdict", "fail", "--repo", str(repo), "--item", "i-4", *extra, env=env)
+            check(r4.returncode == 2 and "--defect" in r4.stderr and len(out_jsonl.read_text().splitlines()) == 3,
+                  f"record_outcome refuses a fail without a defect ({r4.stderr.strip()})")
+        r5 = run_cli("record_outcome.py", "--verdict", "cannot_verify", "--repo", str(repo), "--item", "i-4", "--json", env=env)
+        check(r5.returncode == 0, "cannot_verify needs no defect")
+
+        # cost from the worker's own record, by task; round counted from the ledger; commit and spec kept
+        head = subprocess.run(["git", "-C", str(repo), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+        costs = repo / ".kit" / "costs"
+        costs.mkdir(parents=True)
+        (costs / "s1.json").write_text(json.dumps({"task": "task_1", "usd": 7.25, "session": "s1"}), encoding="utf-8")
+        r6 = run_cli("record_outcome.py", "--verdict", "pass", "--repo", str(repo), "--item", "i-3", "--task", "task_1",
+                     "--commit", head[:9], "--spec", str(repo / "s.md"), "--json", env=env)
+        e6 = json.loads(r6.stdout)["entry"]
+        check((e6["cost_usd"], e6["commit"], e6["spec"], e6["round"], e6["source"]) == (7.25, head, str(repo / "s.md"), 0, "manual"),
+              f"record_outcome fills cost by task, and carries commit and spec ({e6})")
+        e7 = json.loads(run_cli("record_outcome.py", "--verdict", "pass", "--repo", str(repo), "--item", "i-3", "--json", env=env).stdout)["entry"]
+        check(e7["round"] == 1 and e7["cost_usd"] is None, f"the pass after one fail is round 1; no record, no invented cost ({e7})")
+
+        # the worker's hook already wrote this verdict: the hand-written row points to it and takes its facts
+        hook = {"ts": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "repo": str(repo), "item": "i-9", "verdict": "pass", "role": "verifier",
+                "cost_usd": 3.5, "round": 2, "commit": head, "spec": "/x/i-9.md", "source": "hook", "id": "abc-w1"}
+        with out_jsonl.open("a", encoding="utf-8") as fh:
+            fh.write(json.dumps(hook) + "\n")
+        e8 = json.loads(run_cli("record_outcome.py", "--verdict", "pass", "--repo", str(repo), "--item", "i-9", "--role", "verifier",
+                                "--json", env=env).stdout)["entry"]
+        check((e8.get("same_as"), e8["cost_usd"], e8["round"], e8["commit"], e8["spec"]) == ("abc-w1", 3.5, 2, head, "/x/i-9.md"),
+              f"record_outcome links the hook's row instead of counting twice ({e8})")
+
+        g = json.loads(run_cli("record_outcome.py", "--verdict", "pass", "--repo", str(repo), "--item", "i-9", "--role", "verifier",
+                               "--agent", "antigravity", "--json", env=env).stdout)["entry"]
+        check("same_as" not in g and g["cost_usd"] is None, f"a Gemini verifier's verdict is its own, not the Claude one's ({g})")
+
+        # rows from before 2.4.8, one of them under a folder that does not exist, still count as repeats
+        old = {k: j3["entry"][k] for k in ("ts", "item", "verdict", "role", "agent", "model", "effort", "cost_usd", "defect", "defect_key")}
+        with out_jsonl.open("a", encoding="utf-8") as fh:
+            fh.write(json.dumps({**old, "repo": f"/nowhere/{repo.name}"}) + "\n")
+        j9 = json.loads(run_cli("record_outcome.py", "--verdict", "fail", "--repo", str(repo), "--item", "i-5", "--defect", "again",
+                                "--defect-key", "orca-pre-verify", "--json", env=env).stdout)
+        check(j9["repeats"] == 4, f"old rows are still read ({j9['repeats']})")
 
         bad = run_cli("record_outcome.py", "--verdict", "bogus", env=env)
         check(bad.returncode != 0, "record_outcome rejects invalid verdict")

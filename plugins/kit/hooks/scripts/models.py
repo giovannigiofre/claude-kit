@@ -14,7 +14,8 @@ leaves one record per session in <state>/costs/, and they are summed per model, 
     python3 models.py [--days N] [--json]
 
 Dollars are API list prices at the time the thread finished (PRICES), not what a subscription
-bills: compare them with each other, not with an invoice. A model not in PRICES gets no dollars.
+bills: compare them with each other, not with an invoice. A reply of a model not in PRICES counts as
+zero (`unpriced=` on the line says how many); a thread with no priced reply gets no dollars.
 Standard library only.
 """
 
